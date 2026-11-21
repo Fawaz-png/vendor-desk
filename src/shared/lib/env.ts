@@ -1,10 +1,14 @@
 import { z } from "zod";
 
 const serverEnvSchema = z.object({
-    DATABASE_URL: z.url({
-        protocol: /^postgres(ql)?:$/,
-        error: "DATABASE_URL must be a valid PostgreSQL URL",
-    }),
+    DATABASE_URL: z
+        .string()
+        .trim()
+        .refine(
+            (val) =>
+                val.startsWith("postgres://") || val.startsWith("postgresql://"),
+            "DATABASE_URL must be a valid PostgreSQL URL",
+        ),
     BETTER_AUTH_SECRET: z
         .string()
         .min(16, "BETTER_AUTH_SECRET must be at least 16 characters"),
