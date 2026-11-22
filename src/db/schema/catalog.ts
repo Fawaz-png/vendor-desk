@@ -16,8 +16,12 @@ import {
 import { user } from "./auth";
 import { vendors } from "./identity";
 import { orders } from "./sales";
-import { ledgerEntries } from "./finance";
-import { productTypeEnum, inventoryMovementReasonEnum } from "./enums";
+import { bills, ledgerEntries } from "./finance";
+import {
+  productTypeEnum,
+  productStatusEnum,
+  inventoryMovementReasonEnum,
+} from "./enums";
 
 // 6. categories
 export const categories = pgTable(
@@ -53,8 +57,9 @@ export const products = pgTable(
     name: text("name").notNull(),
     description: text("description"),
     type: productTypeEnum("type").notNull(),
+    status: productStatusEnum("status").notNull().default("ACTIVE"),
+    unit: text("unit"),
     imageUrl: text("image_url"),
-    isActive: boolean("is_active").notNull().default(true),
     createdAt: timestamp("created_at", { withTimezone: true })
       .defaultNow()
       .notNull(),
@@ -70,10 +75,10 @@ export const products = pgTable(
       columns: [table.vendorId, table.categoryId],
       foreignColumns: [categories.vendorId, categories.id],
     }).onDelete("restrict"),
-    index("products_vendor_category_active_idx").on(
+    index("products_vendor_category_status_idx").on(
       table.vendorId,
       table.categoryId,
-      table.isActive,
+      table.status,
     ),
   ],
 );
@@ -91,12 +96,13 @@ export const productVariants = pgTable(
     sku: text("sku"),
     isDefault: boolean("is_default").notNull().default(false),
     sellingPriceKobo: bigint("selling_price_kobo", { mode: "number" }).notNull(),
-    costPriceKobo: bigint("cost_price_kobo", { mode: "number" })
-      .notNull()
-      .default(0),
+    compareAtPriceKobo: bigint("compare_at_price_kobo", { mode: "number" }),
+    costPriceKobo: bigint("cost_price_kobo", { mode: "number" }),
     trackStock: boolean("track_stock").notNull().default(true),
+    allowBackorder: boolean("allow_backorder").notNull().default(false),
     stockQuantity: integer("stock_quantity").notNull().default(0),
-    lowStockThreshold: integer("low_stock_threshold").notNull().default(5),
+    reservedQuantity: integer("reserved_quantity").notNull().default(0),
+    lowStockThreshold: integer("low_stock_threshold"),
     isActive: boolean("is_active").notNull().default(true),
     createdAt: timestamp("created_at", { withTimezone: true })
       .defaultNow()
@@ -124,12 +130,54 @@ export const productVariants = pgTable(
       sql`${table.sellingPriceKobo} >= 0`,
     ),
     check(
+      "product_variants_compare_at_price_non_negative",
+      sql`${table.compareAtPriceKobo} IS NULL OR ${table.compareAtPriceKobo} >= 0`,
+    ),
+    check(
       "product_variants_cost_price_non_negative",
-      sql`${table.costPriceKobo} >= 0`,
+      sql`${table.costPriceKobo} IS NULL OR ${table.costPriceKobo} >= 0`,
+    ),
+    check(
+      "product_variants_reserved_qty_non_negative",
+      sql`${table.reservedQuantity} >= 0`,
     ),
     check(
       "product_variants_low_stock_non_negative",
-      sql`${table.lowStockThreshold} >= 0`,
+      sql`${table.lowStockThreshold} IS NULL OR ${table.lowStockThreshold} >= 0`,
+    ),
+  ],
+);
+
+// 8b. product_price_tiers (Optional bulk / pack pricing against the same stock pool)
+export const productPriceTiers = pgTable(
+  "product_price_tiers",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    vendorId: uuid("vendor_id")
+      .notNull()
+      .references(() => vendors.id, { onDelete: "restrict" }),
+    variantId: uuid("variant_id").notNull(),
+    minQty: integer("min_qty").notNull(),
+    unitPriceKobo: bigint("unit_price_kobo", { mode: "number" }).notNull(),
+    label: text("label"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    foreignKey({
+      name: "product_price_tiers_vendor_variant_fk",
+      columns: [table.vendorId, table.variantId],
+      foreignColumns: [productVariants.vendorId, productVariants.id],
+    }).onDelete("cascade"),
+    unique("product_price_tiers_variant_min_qty_uniq").on(
+      table.variantId,
+      table.minQty,
+    ),
+    check("product_price_tiers_min_qty_gte_two", sql`${table.minQty} >= 2`),
+    check(
+      "product_price_tiers_unit_price_non_negative",
+      sql`${table.unitPriceKobo} >= 0`,
     ),
   ],
 );
@@ -145,6 +193,8 @@ export const inventoryMovements = pgTable(
     variantId: uuid("variant_id").notNull(),
     orderId: uuid("order_id"),
     ledgerEntryId: uuid("ledger_entry_id"),
+    billId: uuid("bill_id"),
+    reversedMovementId: uuid("reversed_movement_id"),
     actorUserId: text("actor_user_id").references(() => user.id, {
       onDelete: "set null",
     }),
@@ -158,6 +208,10 @@ export const inventoryMovements = pgTable(
       .notNull(),
   },
   (table) => [
+    unique("inventory_movements_vendor_id_id_uniq").on(
+      table.vendorId,
+      table.id,
+    ),
     foreignKey({
       name: "inventory_movements_vendor_variant_fk",
       columns: [table.vendorId, table.variantId],
@@ -173,10 +227,30 @@ export const inventoryMovements = pgTable(
       columns: [table.vendorId, table.ledgerEntryId],
       foreignColumns: [ledgerEntries.vendorId, ledgerEntries.id],
     }).onDelete("restrict"),
-    check("inventory_movements_change_qty_non_zero", sql`${table.changeQty} != 0`),
+    foreignKey({
+      name: "inventory_movements_vendor_bill_fk",
+      columns: [table.vendorId, table.billId],
+      foreignColumns: [bills.vendorId, bills.id],
+    }).onDelete("restrict"),
+    foreignKey({
+      name: "inventory_movements_vendor_reversed_fk",
+      columns: [table.vendorId, table.reversedMovementId],
+      foreignColumns: [table.vendorId, table.id],
+    }).onDelete("restrict"),
+    uniqueIndex("inventory_movements_reversed_movement_uniq")
+      .on(table.reversedMovementId)
+      .where(sql`${table.reversedMovementId} IS NOT NULL`),
+    check(
+      "inventory_movements_change_qty_non_zero",
+      sql`${table.changeQty} != 0`,
+    ),
     check(
       "inventory_movements_unit_cost_non_negative",
       sql`${table.unitCostKobo} IS NULL OR ${table.unitCostKobo} >= 0`,
+    ),
+    check(
+      "inventory_movements_no_self_reversal",
+      sql`${table.reversedMovementId} IS NULL OR ${table.reversedMovementId} != ${table.id}`,
     ),
     index("inventory_movements_vendor_variant_created_idx").on(
       table.vendorId,

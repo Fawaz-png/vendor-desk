@@ -15,16 +15,30 @@ export const financialAccountTypeEnum = pgEnum('financial_account_type', [
 ]);
 
 // Domain 2: Catalog & Inventory
-export const productTypeEnum = pgEnum('product_type', ['PRODUCT', 'SERVICE']);
+export const productTypeEnum = pgEnum("product_type", [
+    "PRODUCT",
+    "SERVICE",
+    "DIGITAL",
+]);
 
-export const inventoryMovementReasonEnum = pgEnum('inventory_movement_reason', [
-    'SALE',
-    'RESTOCK',
-    'PRODUCTION_BATCH',
-    'ORDER_CANCELLED',
-    'RETURN',
-    'MANUAL_ADJUSTMENT',
-    'DAMAGE',
+export const productStatusEnum = pgEnum("product_status", [
+    "DRAFT",
+    "ACTIVE",
+    "ARCHIVED",
+]);
+
+export const inventoryMovementReasonEnum = pgEnum("inventory_movement_reason", [
+    "SALE",
+    "RESTOCK",
+    "OPENING_STOCK",
+    "PRODUCTION_BATCH",
+    "ORDER_CANCELLED",
+    "RETURN",
+    "MANUAL_ADJUSTMENT",
+    "DAMAGE",
+    "PROMO_GIFT",
+    "THEFT_LOSS",
+    "RESTOCK_REVERSAL",
 ]);
 
 // Domain 3: Sales & Fulfillment

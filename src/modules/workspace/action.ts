@@ -1,5 +1,6 @@
 "use server";
 
+import { z } from "zod";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { getSession } from "@/shared/auth/session";
@@ -56,7 +57,7 @@ export async function createWorkspaceAction(
     if (!parsed.success) {
         return {
             error: "Please fix the highlighted fields.",
-            fieldErrors: parsed.error.flatten().fieldErrors,
+            fieldErrors: z.flattenError(parsed.error).fieldErrors,
         };
     }
 

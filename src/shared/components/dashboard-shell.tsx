@@ -137,7 +137,7 @@ export function DashboardShell({
 
     function renderNavLinks(onNavigate?: () => void) {
         return (
-            <nav className="flex-1 space-y-6 overflow-y-auto px-3 py-5">
+            <nav className="min-h-0 flex-1 space-y-6 overflow-y-auto px-3 py-5">
                 {NAV_GROUPS.map((group) => (
                     <div key={group.title} className="space-y-1">
                         <p className="px-3 text-[11px] font-medium uppercase tracking-wider text-muted-foreground/80">
@@ -182,9 +182,9 @@ export function DashboardShell({
     const businessInitials = getInitials(vendor.businessName);
 
     return (
-        <div className="min-h-screen bg-background">
+        <div className="min-h-screen overflow-x-clip bg-background">
             {/* Desktop Sidebar */}
-            <aside className="fixed inset-y-0 left-0 z-30 hidden w-60 flex-col border-r border-sidebar-border bg-sidebar lg:flex">
+            <aside className="no-print fixed inset-y-0 left-0 z-30 hidden w-60 flex-col border-r border-sidebar-border bg-sidebar lg:flex">
                 <div className="flex h-16 items-center gap-3 border-b border-sidebar-border px-4">
                     <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-foreground text-xs font-semibold tracking-tight text-background">
                         {businessInitials}
@@ -212,9 +212,9 @@ export function DashboardShell({
             </aside>
 
             {/* Main Column */}
-            <div className="flex min-h-screen flex-col lg:pl-60">
+            <div className="flex min-h-screen min-w-0 flex-col lg:pl-60">
                 {/* Top Bar */}
-                <header className="sticky top-0 z-20 flex h-14 items-center justify-between border-b border-border bg-background/90 px-4 backdrop-blur-md sm:h-16 sm:px-8">
+                <header className="no-print sticky top-0 z-20 flex h-14 items-center justify-between border-b border-border bg-background/90 px-4 backdrop-blur-md sm:h-16 sm:px-8">
                     <div className="flex items-center gap-2.5">
                         <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-foreground text-[11px] font-semibold text-background lg:hidden">
                             {businessInitials}
@@ -264,7 +264,7 @@ export function DashboardShell({
                 </header>
 
                 {/* Page Content (extra bottom padding on mobile for fixed tab bar) */}
-                <main className="mx-auto w-full max-w-5xl flex-1 px-4 pb-24 pt-5 sm:px-8 sm:pt-8 lg:pb-10">
+                <main className="mx-auto w-full min-w-0 max-w-5xl flex-1 px-4 pb-24 pt-5 sm:px-8 sm:pt-8 lg:pb-10">
                     {children}
                 </main>
             </div>
@@ -272,7 +272,7 @@ export function DashboardShell({
             {/* Mobile Fixed Bottom Tab Bar */}
             <nav
                 aria-label="Primary mobile navigation"
-                className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-card/95 px-2 pb-[env(safe-area-inset-bottom)] backdrop-blur-md lg:hidden"
+                className="no-print fixed inset-x-0 bottom-0 z-30 border-t border-border bg-card/95 px-2 pb-[env(safe-area-inset-bottom)] backdrop-blur-md lg:hidden"
             >
                 <div className="mx-auto grid h-16 max-w-md grid-cols-5 items-center">
                     <Link

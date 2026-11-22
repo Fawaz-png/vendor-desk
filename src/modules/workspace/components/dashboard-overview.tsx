@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import {
     ArrowDownLeft,
     ArrowUpRight,
+    Bell,
     Check,
     Clock,
     Copy,
@@ -19,6 +20,13 @@ import {
     Wallet,
 } from "lucide-react";
 import { formatNaira } from "@/shared/lib/money";
+import { useRouter } from "next/navigation";
+import {
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuItem,
+    DropdownMenuTrigger,
+} from "@/shared/components/ui/dropdown-menu";
 
 export type OverviewAccount = {
     id: string;
@@ -41,6 +49,11 @@ type DashboardOverviewProps = {
     productsCount: number;
     ordersCount: number;
     monthLabel: string;
+    inventoryAlerts: {
+        lowStockCount: number;
+        outOfStockCount: number;
+        missingCostCount: number;
+    };
 };
 
 const ORDER_TABS = ["All", "Pending", "Paid", "Part-paid"] as const;
@@ -56,7 +69,9 @@ export function DashboardOverview({
     productsCount,
     ordersCount,
     monthLabel,
+    inventoryAlerts,
 }: DashboardOverviewProps) {
+    const router = useRouter();
     const [hideBalances, setHideBalances] = useState(false);
     const [selectedAccountId, setSelectedAccountId] = useState<string>("ALL");
     const [orderTab, setOrderTab] = useState<(typeof ORDER_TABS)[number]>("All");
@@ -70,6 +85,10 @@ export function DashboardOverview({
     const displayedBalanceKobo = activeAccount
         ? activeAccount.openingBalanceKobo
         : totalBalanceKobo;
+    const stockAlertCount =
+        inventoryAlerts.lowStockCount +
+        inventoryAlerts.outOfStockCount +
+        inventoryAlerts.missingCostCount;
 
     function renderAmount(kobo: number) {
         return hideBalances ? "₦••••••" : formatNaira(kobo);
@@ -99,13 +118,79 @@ export function DashboardOverview({
                     </p>
                 </div>
 
-                <Link
-                    href="/orders"
-                    className="hidden h-9 items-center gap-1.5 rounded-lg bg-foreground px-3.5 text-xs font-medium text-background transition-opacity hover:opacity-90 sm:inline-flex"
-                >
-                    <Plus className="h-3.5 w-3.5" />
-                    New order
-                </Link>
+                <div className="flex items-center gap-2">
+                    <DropdownMenu>
+                        <DropdownMenuTrigger
+                            aria-label={
+                                stockAlertCount > 0
+                                    ? `${stockAlertCount} inventory notifications`
+                                    : "Notifications"
+                            }
+                            className="relative inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg border border-border bg-card text-foreground transition-colors hover:bg-muted/60"
+                        >
+                            <Bell className="h-4 w-4" />
+                            {stockAlertCount > 0 && (
+                                <span className="absolute -right-1 -top-1 inline-flex min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-semibold leading-4 text-white">
+                                    {stockAlertCount > 99 ? "99+" : stockAlertCount}
+                                </span>
+                            )}
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent
+                            align="end"
+                            className="w-72 rounded-xl border border-border p-2"
+                        >
+                            <div className="px-2.5 py-2">
+                                <p className="text-sm font-semibold text-foreground">
+                                    Inventory alerts
+                                </p>
+                                <p className="text-xs text-muted-foreground">
+                                    {stockAlertCount > 0
+                                        ? "A few items may need your attention."
+                                        : "You’re all caught up."}
+                                </p>
+                            </div>
+                            {inventoryAlerts.outOfStockCount > 0 && (
+                                <DropdownMenuItem
+                                    onClick={() => router.push("/inventory")}
+                                    className="cursor-pointer rounded-lg"
+                                >
+                                    {inventoryAlerts.outOfStockCount} out of stock
+                                    {inventoryAlerts.outOfStockCount === 1 ? " item" : " items"}
+                                </DropdownMenuItem>
+                            )}
+                            {inventoryAlerts.lowStockCount > 0 && (
+                                <DropdownMenuItem
+                                    onClick={() => router.push("/inventory")}
+                                    className="cursor-pointer rounded-lg"
+                                >
+                                    {inventoryAlerts.lowStockCount} running low
+                                    {inventoryAlerts.lowStockCount === 1 ? " item" : " items"}
+                                </DropdownMenuItem>
+                            )}
+                            {inventoryAlerts.missingCostCount > 0 && (
+                                <DropdownMenuItem
+                                    onClick={() => router.push("/inventory")}
+                                    className="cursor-pointer rounded-lg"
+                                >
+                                    {inventoryAlerts.missingCostCount} missing cost
+                                    {inventoryAlerts.missingCostCount === 1 ? "" : "s"}
+                                </DropdownMenuItem>
+                            )}
+                            {stockAlertCount === 0 && (
+                                <p className="px-2.5 pb-2 text-xs text-muted-foreground">
+                                    No low-stock or missing-cost alerts right now.
+                                </p>
+                            )}
+                        </DropdownMenuContent>
+                    </DropdownMenu>
+                    <Link
+                        href="/orders"
+                        className="hidden h-9 items-center gap-1.5 rounded-lg bg-foreground px-3.5 text-xs font-medium text-background transition-opacity hover:opacity-90 sm:inline-flex"
+                    >
+                        <Plus className="h-3.5 w-3.5" />
+                        New order
+                    </Link>
+                </div>
             </div>
 
             {/* Main Grid: Hero + Quick Actions on Left, 2x2 Money Grid on Right (Desktop) */}
@@ -209,7 +294,7 @@ export function DashboardOverview({
                                 <ReceiptText className="h-4 w-4" />
                             </span>
                             <span className="text-[11px] font-medium text-foreground sm:text-xs">
-                                Expense
+                                Record expense
                             </span>
                         </Link>
 

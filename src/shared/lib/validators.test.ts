@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 import { createWorkspaceSchema } from "./validators";
 
 describe("createWorkspaceSchema", () => {
@@ -28,7 +29,7 @@ describe("createWorkspaceSchema", () => {
 
         expect(res.success).toBe(false);
         if (!res.success) {
-            expect(res.error.flatten().fieldErrors.accountNumber).toBeDefined();
+            expect(z.flattenError(res.error).fieldErrors.accountNumber).toBeDefined();
         }
     });
 
@@ -42,7 +43,7 @@ describe("createWorkspaceSchema", () => {
 
         expect(res.success).toBe(false);
         if (!res.success) {
-            expect(res.error.flatten().fieldErrors.bankName).toBeDefined();
+            expect(z.flattenError(res.error).fieldErrors.bankName).toBeDefined();
         }
     });
 

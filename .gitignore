@@ -17,6 +17,9 @@
 /.next/
 /out/
 
+# local product photo uploads
+/public/uploads/
+
 # production
 /build
 

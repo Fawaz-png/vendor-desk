@@ -1,6 +1,10 @@
 import { requireVendorPage } from "@/shared/auth/session";
 import { getWorkspaceOverview } from "@/modules/workspace/queries";
 import { DashboardOverview } from "@/modules/workspace/components/dashboard-overview";
+import {
+    canViewCostPrices,
+} from "@/modules/products/constants";
+import { getInventorySummary } from "@/modules/products/queries";
 
 export const instant = false;
 
@@ -9,8 +13,11 @@ export const metadata = {
 };
 
 export default async function DashboardPage() {
-    const { user, vendor } = await requireVendorPage();
-    const overview = await getWorkspaceOverview(vendor.id);
+    const { user, vendor, role } = await requireVendorPage();
+    const [overview, inventorySummary] = await Promise.all([
+        getWorkspaceOverview(vendor.id),
+        getInventorySummary({ vendorId: vendor.id, role }),
+    ]);
 
     const firstName = user.name.trim().split(/\s+/)[0] || "there";
     const baseUrl =
@@ -41,6 +48,13 @@ export default async function DashboardPage() {
             productsCount={overview.productsCount}
             ordersCount={overview.ordersCount}
             monthLabel={monthLabel}
+            inventoryAlerts={{
+                lowStockCount: inventorySummary.lowStockVariantsCount,
+                outOfStockCount: inventorySummary.outOfStockVariantsCount,
+                missingCostCount: canViewCostPrices(role)
+                    ? (inventorySummary.missingCostVariantsCount ?? 0)
+                    : 0,
+            }}
         />
     );
 }

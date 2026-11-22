@@ -37,7 +37,6 @@ export const createWorkspaceSchema = z.object({
     accountName: z.string().trim().max(100).optional().or(z.literal("")),
     openingBalanceNaira: z.coerce
         .number()
-        .finite()
         .min(0, "Opening balance cannot be negative.")
         .default(0),
 }).superRefine((data, ctx) => {
@@ -46,21 +45,21 @@ export const createWorkspaceSchema = z.object({
 
     if (hasBank && !hasAcct) {
         ctx.addIssue({
-            code: z.ZodIssueCode.custom,
+            code: "custom",
             path: ["accountNumber"],
             message: "Enter the 10-digit account number for the selected bank.",
         });
     }
     if (hasAcct && !hasBank) {
         ctx.addIssue({
-            code: z.ZodIssueCode.custom,
+            code: "custom",
             path: ["bankName"],
             message: "Select the bank for this account number.",
         });
     }
     if (hasAcct && !/^\d{10}$/.test(data.accountNumber!.trim())) {
         ctx.addIssue({
-            code: z.ZodIssueCode.custom,
+            code: "custom",
             path: ["accountNumber"],
             message: "Nigerian account numbers must be exactly 10 digits.",
         });
