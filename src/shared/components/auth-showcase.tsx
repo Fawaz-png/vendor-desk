@@ -81,11 +81,11 @@ export function AuthShowcase() {
             <div className="relative z-10 my-auto max-w-md space-y-8">
                 <div className="space-y-3">
                     <h1 className="text-3xl font-semibold leading-tight tracking-tight text-white">
-                        Orders, expenses, and real profit in one place.
+                        Orders, spending, and what your business keeps in one place.
                     </h1>
                     <p className="text-sm leading-relaxed text-zinc-400">
-                        Log customer orders, send clean receipts, track who still owes you,
-                        and see what your business actually made—without spreadsheets.
+                        Keep customer orders, send clear receipts, track unpaid balances,
+                        and see what may be left after item costs—without spreadsheets.
                     </p>
                 </div>
 
@@ -93,7 +93,7 @@ export function AuthShowcase() {
                 <div className="rounded-2xl border border-white/10 bg-white/[0.04] p-5 backdrop-blur-sm">
                     <div className="flex items-center justify-between border-b border-white/10 pb-4">
                         <div>
-                            <p className="text-xs text-zinc-400">Net profit this month</p>
+                            <p className="text-xs text-zinc-400">Money left this month</p>
                             <div className="mt-1 h-8 overflow-hidden">
                                 <AnimatePresence mode="wait">
                                     <motion.p

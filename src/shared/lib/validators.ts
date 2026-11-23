@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { isReservedSlug } from "@/shared/lib/slugify";
+import { MAX_SAFE_KOBO } from "@/shared/lib/numeric-validators";
 
 const SLUG_REGEX = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
@@ -25,7 +26,11 @@ export const createWorkspaceSchema = z.object({
     orderPrefix: z.string().trim().min(1).max(10).toUpperCase().default("ORD"),
     selectedChannels: z
         .array(z.enum(["WhatsApp", "Instagram", "TikTok", "Walk-in", "Storefront"]))
-        .default([]),
+        .max(5)
+        .default([])
+        .refine((channels) => new Set(channels).size === channels.length, {
+            message: "Choose each sales channel only once.",
+        }),
     accountType: z.enum(["BANK", "MOBILE_MONEY"]).default("BANK"),
     businessCategory: z.string().trim().max(60).optional().or(z.literal("")),
     whatsappNumber: z.string().trim().max(25).optional().or(z.literal("")),
@@ -38,6 +43,11 @@ export const createWorkspaceSchema = z.object({
     openingBalanceNaira: z.coerce
         .number()
         .min(0, "Opening balance cannot be negative.")
+        .max(MAX_SAFE_KOBO / 100, "Opening balance is above the supported maximum.")
+        .refine(
+            (value) => Number.isSafeInteger(Math.round(value * 100)),
+            "Enter an opening balance within the supported range.",
+        )
         .default(0),
 }).superRefine((data, ctx) => {
     const hasBank = Boolean(data.bankName?.trim());

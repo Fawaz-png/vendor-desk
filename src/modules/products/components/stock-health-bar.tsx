@@ -82,7 +82,7 @@ export function StockHealthBar({
 
             {reservedQuantity > 0 && (
                 <p className="mt-1 text-[11px] text-muted-foreground">
-                    {reservedQuantity} held for orders
+                    {reservedQuantity} set aside for customer orders
                 </p>
             )}
         </div>

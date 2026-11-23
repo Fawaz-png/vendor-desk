@@ -7,7 +7,8 @@ import { getActionErrorMessage } from "@/shared/lib/formatters";
 import { addVariantAction, updateVariantAction } from "../actions";
 import { PRODUCT_TYPE_META, type ProductType } from "../constants";
 import type { AddVariantInput, UpdateVariantInput } from "../validators";
-import { NairaInput } from "./naira-input";
+import { NairaInput } from "@/shared/components/naira-input";
+import { QuantityInput } from "@/shared/components/quantity-input";
 import { SlideOverSheet } from "./slide-over-sheet";
 
 export type EditableVariantTarget = {
@@ -361,7 +362,7 @@ function VariantFormBody({
                         htmlFor="variant-sku"
                         className="block text-xs font-medium text-foreground"
                     >
-                        SKU / code{" "}
+                        Item code{" "}
                         <span className="font-normal text-muted-foreground">
                             (optional)
                         </span>
@@ -400,17 +401,9 @@ function VariantFormBody({
                                         <label className="block text-[11px] font-medium text-muted-foreground">
                                             Opening stock
                                         </label>
-                                        <input
-                                            type="number"
-                                            min={0}
-                                            step={1}
-                                            inputMode="numeric"
+                                        <QuantityInput
                                             value={openingStockQty}
-                                            onChange={(event) =>
-                                                setOpeningStockQty(
-                                                    event.target.value,
-                                                )
-                                            }
+                                            onChange={setOpeningStockQty}
                                             className="money w-full rounded-lg border border-input bg-card px-2.5 py-1.5 text-xs text-foreground"
                                         />
                                     </div>
@@ -419,17 +412,9 @@ function VariantFormBody({
                                     <label className="block text-[11px] font-medium text-muted-foreground">
                                         Low-stock alert at
                                     </label>
-                                    <input
-                                        type="number"
-                                        min={0}
-                                        step={1}
-                                        inputMode="numeric"
+                                    <QuantityInput
                                         value={lowStockThreshold}
-                                        onChange={(event) =>
-                                            setLowStockThreshold(
-                                                event.target.value,
-                                            )
-                                        }
+                                        onChange={setLowStockThreshold}
                                         placeholder="e.g. 5"
                                         className="money w-full rounded-lg border border-input bg-card px-2.5 py-1.5 text-xs text-foreground"
                                     />
@@ -483,18 +468,16 @@ function VariantFormBody({
                             key={tier.key}
                             className="grid grid-cols-12 items-center gap-2"
                         >
-                            <input
-                                type="number"
+                            <QuantityInput
                                 min={2}
-                                step={1}
                                 value={tier.minQty}
-                                onChange={(event) =>
+                                onChange={(value) =>
                                     setPriceTiers((previous) =>
                                         previous.map((item) =>
                                             item.key === tier.key
                                                 ? {
                                                     ...item,
-                                                    minQty: event.target.value,
+                                                    minQty: value,
                                                 }
                                                 : item,
                                         ),

@@ -6,59 +6,35 @@ import {
   ArrowRight,
   Check,
   Package,
-  ReceiptText,
-  ShoppingBag,
   Sparkles,
 } from "lucide-react";
 import { FADE_UP, SPRING_BOUNCY, SPRING_SNAPPY } from "@/shared/lib/motion";
 
 type GetStartedCardProps = {
   productsCount: number;
-  ordersCount: number;
-  ledgerEntriesCount: number;
 };
 
 export function GetStartedCard({
   productsCount,
-  ordersCount,
-  ledgerEntriesCount,
 }: GetStartedCardProps) {
   const steps = [
     {
       id: "workspace",
       title: "Create your workspace",
-      description: "Accounts, channels & P&L categories are ready.",
+      description: "Your money accounts and selling channels are ready.",
       done: true,
       href: "/settings",
       icon: Sparkles,
-      badge: "Done",
+      badge: "Ready",
     },
     {
       id: "product",
-      title: "Add your first product or service",
-      description: "Set selling price, cost price & stock alerts.",
+      title: "Add your first item or service",
+      description: "Set a selling price and track shelf stock.",
       done: productsCount > 0,
       href: "/products",
       icon: Package,
-      badge: "Sprint 2",
-    },
-    {
-      id: "order",
-      title: "Capture your first DM order",
-      description: "Generate an order code & branded receipt.",
-      done: ordersCount > 0,
-      href: "/orders",
-      icon: ShoppingBag,
-      badge: "Sprint 3",
-    },
-    {
-      id: "ledger",
-      title: "Record a payment or expense",
-      description: "Watch your live bank balance & profit update.",
-      done: ledgerEntriesCount > 0,
-      href: "/ledger",
-      icon: ReceiptText,
-      badge: "Sprint 4",
+      badge: "Item list",
     },
   ];
 
@@ -78,7 +54,7 @@ export function GetStartedCard({
           <div className="flex flex-wrap items-center gap-2.5">
             <span className="inline-flex items-center gap-1.5 rounded-full border border-zinc-950 bg-[#C7F954] px-3 py-1 text-xs font-bold text-zinc-950">
               <Sparkles className="h-3.5 w-3.5" />
-              Setup Checklist
+              Your getting-started list
             </span>
             <span className="money text-xs font-semibold text-muted-foreground">
               {completedCount} of {steps.length} complete ({progressPercent}%)
@@ -90,8 +66,7 @@ export function GetStartedCard({
               Get your business rolling
             </h2>
             <p className="mt-1 text-sm text-muted-foreground">
-              Each milestone ticks itself off automatically as you start using
-              VendorDesk.
+              These steps update as you set up VendorDesk.
             </p>
           </div>
 

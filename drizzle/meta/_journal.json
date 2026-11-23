@@ -15,6 +15,20 @@
       "when": 1795301403217,
       "tag": "0001_smooth_dark_phoenix",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1795434221879,
+      "tag": "0002_perpetual_kree",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1795442854540,
+      "tag": "0003_optimal_hydra",
+      "breakpoints": true
     }
   ]
 }

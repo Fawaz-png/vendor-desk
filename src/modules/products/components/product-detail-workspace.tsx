@@ -14,9 +14,11 @@ import {
     Plus,
     RotateCcw,
     SlidersHorizontal,
+    Trash2,
     Truck,
 } from "lucide-react";
 import { toast } from "sonner";
+import { QuickTip } from "@/shared/components/quick-tip";
 import {
     DropdownMenu,
     DropdownMenuContent,
@@ -30,9 +32,11 @@ import {
     getActionErrorMessage,
 } from "@/shared/lib/formatters";
 import {
+    archiveProductAction,
+    deleteProductAction,
     duplicateProductAction,
+    restoreProductAction,
     reverseRestockAction,
-    updateProductAction,
 } from "../actions";
 import {
     MOVEMENT_REASON_META,
@@ -69,6 +73,7 @@ type ProductDetail = NonNullable<Awaited<ReturnType<typeof getProductDetail>>>;
 
 type ProductDetailWorkspaceProps = {
     product: ProductDetail;
+    canDeleteProducts: boolean;
     categories: CategoryOption[];
     suppliers: RestockSupplierOption[];
     accounts: RestockAccountOption[];
@@ -77,6 +82,7 @@ type ProductDetailWorkspaceProps = {
 
 export function ProductDetailWorkspace({
     product,
+    canDeleteProducts,
     categories,
     suppliers,
     accounts,
@@ -144,35 +150,48 @@ export function ProductDetailWorkspace({
                 toast.error(getActionErrorMessage(result));
                 return;
             }
-            toast.success("Product duplicated as a draft");
+            toast.success("A copy was added as a draft");
             router.push("/products");
         });
     }
 
     function handleToggleArchive() {
         startTransition(async () => {
-            const nextStatus =
-                product.status === "ARCHIVED" ? "ACTIVE" : "ARCHIVED";
-            const result = await updateProductAction({
-                productId: product.id,
-                name: product.name,
-                description: product.description,
-                categoryId: product.categoryId,
-                type: product.type,
-                status: nextStatus,
-                unit: product.unit,
-                imageUrl: product.imageUrl,
-            });
+            const restoring = product.status === "ARCHIVED";
+            const result = restoring
+                ? await restoreProductAction({ productId: product.id })
+                : await archiveProductAction({ productId: product.id });
             if (!result.ok) {
                 toast.error(getActionErrorMessage(result));
                 return;
             }
             toast.success(
-                nextStatus === "ACTIVE"
-                    ? "Product restored to Active"
-                    : "Product archived",
+                restoring ? "Item restored to your shop" : "Item archived",
             );
             router.refresh();
+        });
+    }
+
+    function handlePermanentDelete() {
+        const confirmed = window.confirm(
+            `Permanently delete "${product.name}"?\n\nThis can only be done if the item has no stock or sales history. If it has history, archive it instead so your records stay accurate.`,
+        );
+        if (!confirmed) return;
+
+        startTransition(async () => {
+            const result = await deleteProductAction({ productId: product.id });
+            if (!result.ok) {
+                toast.error(getActionErrorMessage(result));
+                return;
+            }
+            if (result.data.photoCleanupFailed) {
+                toast.warning(
+                    `"${result.data.productName}" was deleted, but its photo could not be removed. Please contact support.`,
+                );
+            } else {
+                toast.success(`"${result.data.productName}" permanently deleted`);
+            }
+            router.push("/products");
         });
     }
 
@@ -190,7 +209,7 @@ export function ProductDetailWorkspace({
                 toast.error(getActionErrorMessage(result));
                 return;
             }
-            toast.success("Restock reversed");
+            toast.success("Stock purchase undone");
             setUndoMovementId(null);
             setUndoNote("");
             router.refresh();
@@ -254,7 +273,7 @@ export function ProductDetailWorkspace({
                 className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
             >
                 <ArrowLeft className="h-3.5 w-3.5" />
-                Back to Products
+                Back to my items
             </Link>
 
             <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
@@ -313,12 +332,15 @@ export function ProductDetailWorkspace({
                             className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg bg-foreground px-3.5 text-xs font-medium text-background transition-opacity hover:opacity-90"
                         >
                             <Truck className="h-3.5 w-3.5" />
-                            Restock
+                            Add stock
                         </button>
                     )}
 
                     <DropdownMenu>
-                        <DropdownMenuTrigger className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-border bg-card px-3 text-xs font-medium text-foreground hover:bg-secondary focus:outline-none">
+                        <DropdownMenuTrigger
+                            aria-label="More item actions"
+                            className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-border bg-card px-3 text-xs font-medium text-foreground hover:bg-secondary focus:outline-none"
+                        >
                             <MoreHorizontal className="h-4 w-4" />
                         </DropdownMenuTrigger>
                         <DropdownMenuContent
@@ -330,7 +352,7 @@ export function ProductDetailWorkspace({
                                 className="cursor-pointer rounded-lg"
                             >
                                 <Pencil className="mr-2 h-3.5 w-3.5" />
-                                Edit product details
+                                Edit item details
                             </DropdownMenuItem>
                             <DropdownMenuItem
                                 disabled={isPending}
@@ -338,7 +360,7 @@ export function ProductDetailWorkspace({
                                 className="cursor-pointer rounded-lg"
                             >
                                 <CopyPlus className="mr-2 h-3.5 w-3.5" />
-                                Duplicate as draft
+                                Make a copy
                             </DropdownMenuItem>
                             <DropdownMenuSeparator />
                             <DropdownMenuItem
@@ -348,9 +370,22 @@ export function ProductDetailWorkspace({
                             >
                                 <Archive className="mr-2 h-3.5 w-3.5" />
                                 {product.status === "ARCHIVED"
-                                    ? "Restore to Active"
-                                    : "Archive product"}
+                                    ? "Restore item to shop"
+                                    : "Archive item"}
                             </DropdownMenuItem>
+                            {canDeleteProducts && (
+                                <>
+                                    <DropdownMenuSeparator />
+                                    <DropdownMenuItem
+                                        disabled={isPending}
+                                        onClick={handlePermanentDelete}
+                                        className="cursor-pointer rounded-lg text-destructive focus:text-destructive"
+                                    >
+                                        <Trash2 className="mr-2 h-3.5 w-3.5" />
+                                        Delete permanently
+                                    </DropdownMenuItem>
+                                </>
+                            )}
                         </DropdownMenuContent>
                     </DropdownMenu>
                 </div>
@@ -383,13 +418,13 @@ export function ProductDetailWorkspace({
                             totalOnShelf !== totalAvailable && (
                                 <p className="text-[11px] text-muted-foreground">
                                     {totalOnShelf} on shelf ·{" "}
-                                    {totalOnShelf - totalAvailable} held
+                                    {totalOnShelf - totalAvailable} set aside for orders
                                 </p>
                             )}
                     </div>
                     <div className="px-4 py-3.5">
                         <p className="text-[11px] font-medium text-muted-foreground">
-                            Active options
+                            Options for sale
                         </p>
                         <p className="money mt-1 text-lg font-semibold text-foreground">
                             {activeVariants.length}
@@ -398,19 +433,26 @@ export function ProductDetailWorkspace({
                     {canViewCosts && (
                         <div className="px-4 py-3.5">
                             <p className="text-[11px] font-medium text-muted-foreground">
-                                Retail / cost value
+                                Total selling value of stock
                             </p>
                             <p className="money mt-1 text-lg font-semibold text-foreground">
                                 {formatNairaCompact(totalRetailValueKobo)}
                             </p>
                             <p className="money text-[11px] text-muted-foreground">
-                                Cost:{" "}
+                                What you paid:{" "}
                                 {formatNairaCompact(totalCostValueKobo ?? 0)}
                             </p>
                         </div>
                     )}
                 </div>
             </div>
+            {canViewCosts && (
+                <QuickTip>
+                    Selling value is what the items could sell for at today’s
+                    prices. “What you paid” is their purchase cost; other
+                    business expenses are not included.
+                </QuickTip>
+            )}
 
             <section className="editorial-card overflow-hidden rounded-2xl border border-border bg-card">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-5 py-3.5">
@@ -421,8 +463,8 @@ export function ProductDetailWorkspace({
                                 : "Options, pricing & stock"}
                         </h2>
                         <p className="text-[11px] text-muted-foreground">
-                            Manage selling price, pack tiers, and stock rules per
-                            option.
+                            Set prices and stock counts for each choice, like a
+                            size or colour.
                         </p>
                     </div>
                     <button
@@ -446,7 +488,7 @@ export function ProductDetailWorkspace({
                                 <th className="px-3 py-3">Price</th>
                                 <th className="px-3 py-3">Shelf stock</th>
                                 {canViewCosts && (
-                                    <th className="px-3 py-3">Cost &amp; margin</th>
+                                    <th className="px-3 py-3">Cost &amp; profit</th>
                                 )}
                                 <th className="py-3 pl-3 pr-5 text-right">
                                     Actions
@@ -581,7 +623,7 @@ export function ProductDetailWorkspace({
                                                             {
                                                                 variant.marginPercent
                                                             }
-                                                            % margin
+                                                            % left after item cost
                                                         </p>
                                                     )}
                                                 </div>
@@ -602,7 +644,7 @@ export function ProductDetailWorkspace({
                                                         }
                                                         className="cursor-pointer rounded-lg border border-border bg-card px-2.5 py-1 text-xs font-medium text-foreground hover:bg-secondary"
                                                     >
-                                                        Restock
+                                                        Add stock
                                                     </button>
                                                 )}
 
@@ -660,7 +702,7 @@ export function ProductDetailWorkspace({
                                                             className="cursor-pointer rounded-lg"
                                                         >
                                                             <DollarSign className="mr-2 h-3.5 w-3.5" />
-                                                            Update cost price
+                                                            Update purchase price
                                                         </DropdownMenuItem>
                                                     )}
                                                 </DropdownMenuContent>
@@ -780,7 +822,7 @@ export function ProductDetailWorkspace({
                                                     className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-border bg-card px-2.5 py-1 text-xs font-medium text-muted-foreground hover:bg-secondary hover:text-foreground"
                                                 >
                                                     <RotateCcw className="h-3 w-3" />
-                                                    Undo restock
+                                                    Undo stock added
                                                 </button>
                                             )}
                                     </div>
@@ -795,7 +837,7 @@ export function ProductDetailWorkspace({
                                                         event.target.value,
                                                     )
                                                 }
-                                                placeholder="Why are you reversing this restock? (e.g. Wrong qty)"
+                                                placeholder="Why undo this stock addition? (e.g. wrong count)"
                                                 className="min-w-[220px] flex-1 rounded-lg border border-input bg-card px-3 py-1.5 text-xs text-foreground"
                                             />
                                             <button

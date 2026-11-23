@@ -34,6 +34,7 @@ import type { BankInstitution } from "@/shared/lib/banks";
 import { SPRING_SMOOTH, SPRING_SNAPPY } from "@/shared/lib/motion";
 import { Input } from "@/shared/components/ui/input";
 import { Label } from "@/shared/components/ui/label";
+import { NairaInput } from "@/shared/components/naira-input";
 
 const INITIAL_STATE: CreateWorkspaceActionState = {};
 
@@ -51,8 +52,8 @@ const SALES_CHANNELS = [
     { id: "WhatsApp", label: "WhatsApp" },
     { id: "Instagram", label: "Instagram" },
     { id: "TikTok", label: "TikTok" },
-    { id: "Walk-in", label: "Walk-in" },
     { id: "Storefront", label: "Order Link" },
+    { id: "Walk-in", label: "Walk-in" },
 ];
 
 const STEP_META = [
@@ -161,7 +162,9 @@ export function OnboardingWizard({
     const [bankSearch, setBankSearch] = useState("");
     const [accountNumber, setAccountNumber] = useState("");
     const [accountName, setAccountName] = useState("");
-    const [openingBalanceNaira, setOpeningBalanceNaira] = useState("");
+    const [openingBalanceKobo, setOpeningBalanceKobo] = useState<number | null>(
+        null,
+    );
     const [resolveResult, setResolveResult] = useState<{
         key: string;
         status: "verified" | "manual" | "error";
@@ -503,7 +506,11 @@ export function OnboardingWizard({
                         <input
                             type="hidden"
                             name="openingBalanceNaira"
-                            value={openingBalanceNaira || "0"}
+                            value={
+                                openingBalanceKobo === null
+                                    ? "0"
+                                    : (openingBalanceKobo / 100).toFixed(2)
+                            }
                         />
 
                         <AnimatePresence mode="wait" initial={false}>
@@ -945,13 +952,11 @@ export function OnboardingWizard({
                                                 (optional)
                                             </span>
                                         </Label>
-                                        <Input
+                                        <NairaInput
                                             id="openingBalanceNaira"
-                                            type="number"
-                                            min="0"
-                                            step="0.01"
-                                            value={openingBalanceNaira}
-                                            onChange={(e) => setOpeningBalanceNaira(e.target.value)}
+                                            name="openingBalanceNaira"
+                                            valueKobo={openingBalanceKobo}
+                                            onChangeKobo={setOpeningBalanceKobo}
                                             placeholder="0.00"
                                             className="money h-11 rounded-xl border border-border bg-background/60 text-sm focus-visible:border-accent-foreground focus-visible:bg-card focus-visible:ring-0"
                                         />

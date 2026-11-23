@@ -8,7 +8,11 @@ export function nairaToKobo(naira: number | string): number {
     if (!Number.isFinite(parsed)) {
         throw new Error("Invalid monetary amount.");
     }
-    return Math.round(parsed * 100);
+    const kobo = Math.round(parsed * 100);
+    if (!Number.isSafeInteger(kobo)) {
+        throw new Error("Monetary amount is outside the supported range.");
+    }
+    return kobo;
 }
 
 /**

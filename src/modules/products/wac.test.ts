@@ -56,6 +56,16 @@ describe("calculateBatchRestockCost", () => {
             }),
         ).toThrow("waybillFeeKobo must be a non-negative integer");
     });
+
+    it("rejects multiplication overflow before returning restock totals", () => {
+        expect(() =>
+            calculateBatchRestockCost({
+                quantity: 2_147_483_647,
+                costInputMode: "UNIT_COST",
+                amountKobo: Number.MAX_SAFE_INTEGER,
+            }),
+        ).toThrow("Restock cost is outside the supported range");
+    });
 });
 
 describe("calculateWeightedAverageCost", () => {

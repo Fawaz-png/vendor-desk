@@ -56,4 +56,15 @@ describe("createWorkspaceSchema", () => {
 
         expect(res.success).toBe(false);
     });
+
+    it("rejects duplicate sales channels", () => {
+        const res = createWorkspaceSchema.safeParse({
+            businessName: "Kayel Cosmetics",
+            slug: "kayel-cosmetics",
+            selectedChannels: ["WhatsApp", "WhatsApp"],
+            openingBalanceNaira: 0,
+        });
+
+        expect(res.success).toBe(false);
+    });
 });

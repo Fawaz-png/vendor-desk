@@ -4,6 +4,10 @@ import { useRef, useState, type ChangeEvent, type DragEvent } from "react";
 import { ImagePlus, Loader2, Trash2, UploadCloud } from "lucide-react";
 import { toast } from "sonner";
 
+const MAX_UPLOAD_BYTES = 4 * 1024 * 1024;
+const MAX_SOURCE_BYTES = 20 * 1024 * 1024;
+const MAX_IMAGE_EDGE = 1600;
+
 type ProductImageUploadProps = {
     value: string;
     onChange: (url: string) => void;
@@ -19,16 +23,52 @@ export function ProductImageUpload({
     const [uploading, setUploading] = useState(false);
     const [dragging, setDragging] = useState(false);
 
+    async function compressImage(file: File): Promise<File> {
+        const bitmap = await createImageBitmap(file);
+        try {
+            const scale = Math.min(
+                1,
+                MAX_IMAGE_EDGE / Math.max(bitmap.width, bitmap.height),
+            );
+            const canvas = document.createElement("canvas");
+            canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+            canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+            const context = canvas.getContext("2d");
+            if (!context) throw new Error("Could not prepare the photo for upload.");
+            context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+
+            const blob = await new Promise<Blob | null>((resolve) =>
+                canvas.toBlob(resolve, "image/webp", 0.82),
+            );
+            if (!blob) throw new Error("Could not compress the selected photo.");
+            return new File([blob], `${file.name.replace(/\.[^.]+$/, "")}.webp`, {
+                type: "image/webp",
+                lastModified: file.lastModified,
+            });
+        } finally {
+            bitmap.close();
+        }
+    }
+
     async function uploadFile(file: File) {
-        if (file.size > 4 * 1024 * 1024) {
-            toast.error("Photo must be 4 MB or smaller.");
+        if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
+            toast.error("Choose a JPG, PNG, or WebP photo.");
+            return;
+        }
+        if (file.size > MAX_SOURCE_BYTES) {
+            toast.error("Photo must be 20 MB or smaller before compression.");
             return;
         }
 
         setUploading(true);
         try {
+            const compressedFile = await compressImage(file);
+            if (compressedFile.size > MAX_UPLOAD_BYTES) {
+                toast.error("Compressed photo must be 4 MB or smaller.");
+                return;
+            }
             const formData = new FormData();
-            formData.append("file", file);
+            formData.append("file", compressedFile);
 
             const response = await fetch("/api/uploads/product-image", {
                 method: "POST",
@@ -47,8 +87,12 @@ export function ProductImageUpload({
 
             onChange(json.url);
             toast.success("Photo uploaded");
-        } catch {
-            toast.error("Network error while uploading photo.");
+        } catch (error) {
+            toast.error(
+                error instanceof Error
+                    ? error.message
+                    : "Could not prepare or upload the photo.",
+            );
         } finally {
             setUploading(false);
             if (inputRef.current) inputRef.current.value = "";
@@ -92,7 +136,7 @@ export function ProductImageUpload({
                             Product photo ready
                         </p>
                         <p className="mt-0.5 text-[11px] text-muted-foreground">
-                            Shown in your catalog grid and storefront.
+                            This photo appears beside the item in your list and public shop.
                         </p>
                         <div className="mt-2 flex items-center gap-2">
                             <button
@@ -152,7 +196,7 @@ export function ProductImageUpload({
                                 </span>
                             </p>
                             <p className="mt-0.5 text-[11px] text-muted-foreground">
-                                JPG, PNG, or WebP · Max 4 MB
+                                JPG, PNG, or WebP · up to 20 MB before automatic compression
                             </p>
                         </>
                     )}

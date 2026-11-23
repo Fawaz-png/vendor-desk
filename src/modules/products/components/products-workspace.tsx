@@ -1,6 +1,12 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import {
+    useEffect,
+    useRef,
+    useState,
+    useSyncExternalStore,
+    useTransition,
+} from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -40,7 +46,11 @@ import {
     formatPriceRange,
     getActionErrorMessage,
 } from "@/shared/lib/formatters";
-import { duplicateProductAction, updateVariantAction } from "../actions";
+import {
+    duplicateProductAction,
+    listProductsForExportAction,
+    updateVariantAction,
+} from "../actions";
 import { PRODUCT_STATUS_META } from "../constants";
 import { exportProductsCatalog } from "../lib/export";
 import type { getInventorySummary, ProductSortOption } from "../queries";
@@ -49,7 +59,8 @@ import {
     type AdjustableVariantTarget,
 } from "./adjust-stock-sheet";
 import { BulkActionsBar } from "./bulk-actions-bar";
-import { NairaInput } from "./naira-input";
+import { NairaInput } from "@/shared/components/naira-input";
+import { QuickTip } from "@/shared/components/quick-tip";
 import {
     ProductFormSheet,
     type CategoryOption,
@@ -84,6 +95,16 @@ type ProductsWorkspaceProps = {
     businessName: string;
     canViewCosts: boolean;
     products: ProductCatalogRow[];
+    totalProducts: number;
+    currentPage: number;
+    pageSize: number;
+    catalogInsights: {
+        totalUnitsOnShelf: number;
+        totalRetailValueKobo: number;
+        projectedProfitKobo: number;
+        lowMarginProductsCount: number;
+        draftProductsCount: number;
+    };
     summary: InventorySummary;
     categories: CategoryOption[];
     suppliers: RestockSupplierOption[];
@@ -133,6 +154,10 @@ export function ProductsWorkspace({
     businessName,
     canViewCosts,
     products,
+    totalProducts,
+    currentPage,
+    pageSize,
+    catalogInsights,
     summary,
     categories,
     suppliers,
@@ -143,11 +168,26 @@ export function ProductsWorkspace({
     const router = useRouter();
     const pathname = usePathname();
 
-    // Instant client-side filter state (synced quietly to URL without server reload)
     const [filters, setFilters] = useState<ActiveFilters>(initialFilters);
     const [hideValues, setHideValues] = useState(false);
     const [viewMode, setViewMode] = useState<"table" | "grid">("table");
     const [selectedIds, setSelectedIds] = useState<string[]>([]);
+    const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const isMobile = useSyncExternalStore(
+        (onStoreChange) => {
+            const mediaQuery = window.matchMedia("(max-width: 767px)");
+            mediaQuery.addEventListener("change", onStoreChange);
+            return () =>
+                mediaQuery.removeEventListener("change", onStoreChange);
+        },
+        () => window.matchMedia("(max-width: 767px)").matches,
+        () => false,
+    );
+    const displayedViewMode = isMobile ? "grid" : viewMode;
+    const pageCount = Math.max(1, Math.ceil(totalProducts / pageSize));
+    const firstItemNumber =
+        totalProducts === 0 ? 0 : (currentPage - 1) * pageSize + 1;
+    const lastItemNumber = Math.min(currentPage * pageSize, totalProducts);
 
     // Action sheets
     const [productSheetOpen, setProductSheetOpen] = useState(false);
@@ -186,7 +226,17 @@ export function ProductsWorkspace({
             params.set("sort", next.sort);
         }
         const qs = params.toString();
-        window.history.replaceState(null, "", qs ? `${pathname}?${qs}` : pathname);
+        const updateRoute = () =>
+            router.replace(qs ? `${pathname}?${qs}` : pathname, {
+                scroll: false,
+            });
+        if (Object.keys(patch).length === 1 && patch.q !== undefined) {
+            if (searchTimer.current) clearTimeout(searchTimer.current);
+            searchTimer.current = setTimeout(updateRoute, 250);
+        } else {
+            if (searchTimer.current) clearTimeout(searchTimer.current);
+            updateRoute();
+        }
     }
 
     function clearAllFilters() {
@@ -201,160 +251,22 @@ export function ProductsWorkspace({
         });
     }
 
-    // Live Shelf & Margin Analytics (computed across non-archived catalog)
-    const catalogInsights = useMemo(() => {
-        let totalUnitsOnShelf = 0;
-        let totalRetailValueKobo = 0;
-        let costedRetailValueKobo = 0;
-        let costedCostValueKobo = 0;
-        let lowMarginProductsCount = 0;
-        let draftProductsCount = 0;
+    useEffect(
+        () => () => {
+            if (searchTimer.current) clearTimeout(searchTimer.current);
+        },
+        [],
+    );
 
-        for (const p of products) {
-            if (p.status === "ARCHIVED") continue;
-            if (p.status === "DRAFT") draftProductsCount += 1;
+    function goToPage(page: number) {
+        const params = new URLSearchParams(window.location.search);
+        if (page === 1) params.delete("page");
+        else params.set("page", String(page));
+        const qs = params.toString();
+        router.push(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+    }
 
-            if (
-                canViewCosts &&
-                p.lowestMarginPercent !== null &&
-                p.lowestMarginPercent < 20
-            ) {
-                lowMarginProductsCount += 1;
-            }
-
-            for (const v of p.variants) {
-                if (!v.isActive || !v.trackStock) continue;
-                const qty = Math.max(0, v.stockQuantity);
-                totalUnitsOnShelf += qty;
-                totalRetailValueKobo += qty * v.sellingPriceKobo;
-
-                if (canViewCosts && v.costPriceKobo !== null) {
-                    costedRetailValueKobo += qty * v.sellingPriceKobo;
-                    costedCostValueKobo += qty * v.costPriceKobo;
-                }
-            }
-        }
-
-        const projectedProfitKobo = costedRetailValueKobo - costedCostValueKobo;
-
-        return {
-            totalUnitsOnShelf,
-            totalRetailValueKobo,
-            projectedProfitKobo,
-            lowMarginProductsCount,
-            draftProductsCount,
-        };
-    }, [products, canViewCosts]);
-
-    // 0ms client-side filtering & sorting
-    const filteredProducts = useMemo(() => {
-        const needle = filters.q.trim().toLowerCase();
-
-        const matched = products.filter((p) => {
-            // Status filter
-            if (filters.status === "ALL_ACTIVE_AND_DRAFT") {
-                if (p.status === "ARCHIVED") return false;
-            } else if (filters.status !== "ALL" && p.status !== filters.status) {
-                return false;
-            }
-
-            if (filters.category && p.categoryId !== filters.category) {
-                return false;
-            }
-
-            if (filters.type !== "ALL" && p.type !== filters.type) {
-                return false;
-            }
-
-            if (needle) {
-                const inName = p.name.toLowerCase().includes(needle);
-                const inDesc = (p.description ?? "").toLowerCase().includes(needle);
-                const inVariant = p.variants.some(
-                    (v) =>
-                        v.label.toLowerCase().includes(needle) ||
-                        (v.sku ?? "").toLowerCase().includes(needle),
-                );
-                if (!inName && !inDesc && !inVariant) return false;
-            }
-
-            // Stock filter
-            if (filters.stock === "IN_STOCK") {
-                if (!p.tracksAnyStock || p.hasOutOfStock || p.hasLowStock) return false;
-            } else if (filters.stock === "LOW_STOCK") {
-                if (!p.hasLowStock) return false;
-            } else if (filters.stock === "OUT_OF_STOCK") {
-                if (!p.hasOutOfStock) return false;
-            } else if (filters.stock === "LOW_OR_OUT") {
-                if (!p.hasLowStock && !p.hasOutOfStock) return false;
-            } else if (filters.stock === "UNTRACKED") {
-                if (p.tracksAnyStock) return false;
-            }
-
-            // Margin filter (privileged only)
-            if (canViewCosts && filters.margin !== "ALL") {
-                if (filters.margin === "MISSING_COST" && !p.hasMissingCost) {
-                    return false;
-                }
-                if (
-                    filters.margin === "NEGATIVE" &&
-                    !(p.lowestMarginPercent !== null && p.lowestMarginPercent < 0)
-                ) {
-                    return false;
-                }
-                if (
-                    filters.margin === "UNDER_20" &&
-                    !(p.lowestMarginPercent !== null && p.lowestMarginPercent < 20)
-                ) {
-                    return false;
-                }
-            }
-
-            return true;
-        });
-
-        const sorted = [...matched];
-        const sort = filters.sort;
-
-        if (sort === "newest") {
-            sorted.sort(
-                (a, b) =>
-                    new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
-            );
-        } else if (sort === "name_asc") {
-            sorted.sort((a, b) => a.name.localeCompare(b.name));
-        } else if (sort === "price_asc") {
-            sorted.sort((a, b) => a.minSellingPriceKobo - b.minSellingPriceKobo);
-        } else if (sort === "price_desc") {
-            sorted.sort((a, b) => b.maxSellingPriceKobo - a.maxSellingPriceKobo);
-        } else if (sort === "stock_asc") {
-            sorted.sort((a, b) => {
-                if (a.tracksAnyStock !== b.tracksAnyStock) {
-                    return a.tracksAnyStock ? -1 : 1;
-                }
-                return a.totalAvailableQuantity - b.totalAvailableQuantity;
-            });
-        } else if (canViewCosts && sort === "margin_asc") {
-            sorted.sort((a, b) => {
-                if (a.lowestMarginPercent === null && b.lowestMarginPercent === null) {
-                    return 0;
-                }
-                if (a.lowestMarginPercent === null) return 1;
-                if (b.lowestMarginPercent === null) return -1;
-                return a.lowestMarginPercent - b.lowestMarginPercent;
-            });
-        } else if (canViewCosts && sort === "value_desc") {
-            sorted.sort(
-                (a, b) => (b.totalStockValueKobo ?? 0) - (a.totalStockValueKobo ?? 0),
-            );
-        } else {
-            sorted.sort(
-                (a, b) =>
-                    new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime(),
-            );
-        }
-
-        return sorted;
-    }, [products, filters, canViewCosts]);
+    const filteredProducts = products;
 
     const activeTab =
         filters.status === "ARCHIVED"
@@ -470,7 +382,7 @@ export function ProductsWorkspace({
                 toast.error(getActionErrorMessage(res));
                 return;
             }
-            toast.success(`Duplicated "${product.name}" as a draft`);
+            toast.success(`A copy of "${product.name}" was added as a draft`);
             router.refresh();
         });
     }
@@ -523,9 +435,32 @@ export function ProductsWorkspace({
         });
     }
 
+    async function loadAllFilteredProducts() {
+        const result = await listProductsForExportAction({
+            q: filters.q,
+            category: filters.category,
+            status: filters.status,
+            type: filters.type,
+            stock: filters.stock,
+            margin: filters.margin,
+            sort: filters.sort,
+        });
+        if (!result.ok) {
+            toast.error(getActionErrorMessage(result));
+            return null;
+        }
+        if (result.data.length === 0) {
+            toast.error("There are no items in the current list to share.");
+            return null;
+        }
+        return result.data;
+    }
+
     async function handleExport(format: "xlsx" | "csv") {
         try {
-            await exportProductsCatalog(filteredProducts, {
+            const productsToExport = await loadAllFilteredProducts();
+            if (!productsToExport) return;
+            await exportProductsCatalog(productsToExport, {
                 format,
                 canViewCosts,
                 businessName,
@@ -541,18 +476,20 @@ export function ProductsWorkspace({
     }
 
     async function handleCopyFilteredWhatsApp() {
-        if (filteredProducts.length === 0) {
-            toast.error("No products in the current list to copy.");
+        if (totalProducts === 0) {
+            toast.error("There are no items in the current list to copy.");
             return;
         }
         try {
+            const productsToCopy = await loadAllFilteredProducts();
+            if (!productsToCopy) return;
             const text = buildFilteredWhatsAppPriceList(
                 businessName,
-                filteredProducts,
+                productsToCopy,
             );
             await navigator.clipboard.writeText(text);
             toast.success(
-                `Copied ${filteredProducts.length} item${filteredProducts.length === 1 ? "" : "s"} for WhatsApp`,
+                `Copied ${productsToCopy.length} item${productsToCopy.length === 1 ? "" : "s"} for WhatsApp`,
             );
         } catch {
             toast.error("Could not copy to clipboard.");
@@ -566,10 +503,10 @@ export function ProductsWorkspace({
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
                     <div>
                         <h1 className="text-xl font-semibold tracking-tight text-foreground sm:text-2xl">
-                            Products
+                            My items
                         </h1>
                         <p className="mt-0.5 text-xs text-muted-foreground">
-                            Pricing, shelf stock, margins, and WhatsApp price lists
+                            Add what you sell, keep prices and stock up to date, and share your list on WhatsApp.
                         </p>
                     </div>
 
@@ -577,7 +514,7 @@ export function ProductsWorkspace({
                         <DropdownMenu>
                             <DropdownMenuTrigger className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-border bg-card px-3 text-xs font-medium text-foreground transition-colors hover:bg-muted/60 focus:outline-none">
                                 <Download className="h-3.5 w-3.5 text-muted-foreground" />
-                                Share & Export
+                                Share or download
                             </DropdownMenuTrigger>
                             <DropdownMenuContent
                                 align="end"
@@ -610,7 +547,7 @@ export function ProductsWorkspace({
                                     className="cursor-pointer rounded-lg"
                                 >
                                     <Printer className="mr-2 h-4 w-4 text-muted-foreground" />
-                                    Print / Save PDF price list
+                                    Print this page
                                 </DropdownMenuItem>
                             </DropdownMenuContent>
                         </DropdownMenu>
@@ -625,7 +562,7 @@ export function ProductsWorkspace({
                                 className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-border bg-card px-3 text-xs font-medium text-foreground transition-colors hover:bg-muted/60"
                             >
                                 <Truck className="h-3.5 w-3.5 text-muted-foreground" />
-                                Record restock
+                                Add stock
                             </button>
                         )}
 
@@ -635,7 +572,7 @@ export function ProductsWorkspace({
                             className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg bg-foreground px-3.5 text-xs font-medium text-background transition-opacity hover:opacity-90"
                         >
                             <Plus className="h-3.5 w-3.5" />
-                            Add product
+                            Add item
                         </button>
                     </div>
                 </div>
@@ -646,7 +583,7 @@ export function ProductsWorkspace({
                         <div className="flex flex-col justify-between rounded-2xl bg-[#18181B] px-5 py-4 text-[#FAF9F7] shadow-sm lg:col-span-5">
                             <div className="flex items-center justify-between gap-2">
                                 <p className="text-[11px] font-medium text-zinc-400">
-                                    Retail shelf value
+                                    Total selling value of stock
                                 </p>
                                 <button
                                     type="button"
@@ -674,7 +611,7 @@ export function ProductsWorkspace({
 
                             <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-white/10 pt-2.5 text-xs text-zinc-400">
                                 <span>
-                                    Cost{" "}
+                                    What you paid{" "}
                                     <strong className="money font-medium text-zinc-100">
                                         {renderSecretMoney(
                                             summary.totalInventoryValueKobo ?? 0,
@@ -682,7 +619,7 @@ export function ProductsWorkspace({
                                     </strong>
                                 </span>
                                 <span>
-                                    Est. profit{" "}
+                                    Possible profit{" "}
                                     <strong className="money font-medium text-emerald-400">
                                         {renderSecretMoney(
                                             catalogInsights.projectedProfitKobo,
@@ -690,6 +627,15 @@ export function ProductsWorkspace({
                                     </strong>
                                 </span>
                             </div>
+                            <QuickTip
+                                className="mt-2 text-[11px] text-zinc-300"
+                                label="What do these numbers mean?"
+                            >
+                                Selling value is what your current stock could
+                                bring in at today’s prices. Possible profit
+                                subtracts item costs we know; it does not
+                                include other business expenses.
+                            </QuickTip>
                         </div>
 
                         <div className="editorial-card grid grid-cols-2 divide-x divide-y divide-border overflow-hidden rounded-2xl border border-border bg-card sm:grid-cols-4 sm:divide-y-0 lg:col-span-7">
@@ -777,7 +723,7 @@ export function ProductsWorkspace({
                                         {summary.outOfStockVariantsCount}
                                     </p>
                                     <p className="mt-0.5 text-[11px] text-muted-foreground">
-                                        Needs restock
+                                        Needs more stock
                                     </p>
                                 </div>
                             </button>
@@ -801,14 +747,14 @@ export function ProductsWorkspace({
                                 }`}
                             >
                                 <p className="text-[11px] font-medium text-muted-foreground">
-                                    Missing cost
+                                    Purchase price missing
                                 </p>
                                 <div className="mt-2">
                                     <p className="money text-2xl font-semibold text-foreground">
                                         {summary.missingCostVariantsCount ?? 0}
                                     </p>
                                     <p className="mt-0.5 text-[11px] text-muted-foreground">
-                                        For profit math
+                                        Add it to estimate money left
                                     </p>
                                 </div>
                             </button>
@@ -828,7 +774,7 @@ export function ProductsWorkspace({
                             className="cursor-pointer px-4 py-3.5 text-left transition-colors hover:bg-muted/40"
                         >
                             <p className="text-[11px] font-medium text-muted-foreground">
-                                Active products
+                                Active items
                             </p>
                             <p className="money mt-1 text-xl font-semibold text-foreground">
                                 {summary.activeProductsCount}
@@ -837,7 +783,7 @@ export function ProductsWorkspace({
                                 {catalogInsights.totalUnitsOnShelf.toLocaleString(
                                     "en-NG",
                                 )}{" "}
-                                units on shelf
+                                pieces on shelf
                             </p>
                         </button>
 
@@ -913,7 +859,8 @@ export function ProductsWorkspace({
                                         ? "item has"
                                         : "items have"}
                                 </strong>{" "}
-                                a profit margin under 20% (or selling at a loss).
+                                the profit left on each sale is under 20% of its price,
+                                or the item is selling at a loss.
                             </span>
                         </div>
                         <button
@@ -932,7 +879,7 @@ export function ProductsWorkspace({
                         >
                             {filters.margin === "UNDER_20"
                                 ? "Show all items"
-                                : "Review low margins"}
+                                : "Check these items"}
                         </button>
                     </div>
                 )}
@@ -944,13 +891,13 @@ export function ProductsWorkspace({
                             {(
                                 [
                                     { id: "ALL", label: "All" },
-                                    { id: "LOW_OR_OUT", label: "Low / Out" },
+                                    { id: "LOW_OR_OUT", label: "Low or empty" },
                                     { id: "DRAFT", label: "Drafts" },
                                     ...(canViewCosts
                                         ? [
                                             {
                                                 id: "MISSING_COST",
-                                                label: "Missing cost",
+                                                label: "Purchase price missing",
                                             },
                                         ]
                                         : []),
@@ -1008,15 +955,15 @@ export function ProductsWorkspace({
 
                         <div className="flex items-center gap-2">
                             <span className="text-[11px] text-muted-foreground">
-                                {filteredProducts.length}{" "}
-                                {filteredProducts.length === 1 ? "item" : "items"}
+                                {firstItemNumber}–{lastItemNumber} of {totalProducts}{" "}
+                                {totalProducts === 1 ? "item" : "items"}
                             </span>
                             <div className="flex items-center rounded-lg border border-border bg-secondary/60 p-0.5">
                                 <button
                                     type="button"
                                     onClick={() => setViewMode("table")}
                                     aria-label="Table view"
-                                    className={`cursor-pointer rounded-md p-1.5 transition-colors ${viewMode === "table"
+                                    className={`cursor-pointer rounded-md p-1.5 transition-colors ${displayedViewMode === "table"
                                             ? "bg-card text-foreground shadow-xs"
                                             : "text-muted-foreground hover:text-foreground"
                                         }`}
@@ -1027,7 +974,7 @@ export function ProductsWorkspace({
                                     type="button"
                                     onClick={() => setViewMode("grid")}
                                     aria-label="Photo grid view"
-                                    className={`cursor-pointer rounded-md p-1.5 transition-colors ${viewMode === "grid"
+                                    className={`cursor-pointer rounded-md p-1.5 transition-colors ${displayedViewMode === "grid"
                                             ? "bg-card text-foreground shadow-xs"
                                             : "text-muted-foreground hover:text-foreground"
                                         }`}
@@ -1047,7 +994,7 @@ export function ProductsWorkspace({
                                 onChange={(e) =>
                                     updateFilters({ q: e.target.value })
                                 }
-                                placeholder="Search name, shade, size, or SKU..."
+                                placeholder="Search item, option, or item code..."
                                 className="w-full rounded-xl border border-input bg-background py-2 pl-9 pr-3 text-xs text-foreground placeholder:text-muted-foreground/70 focus:border-foreground/50 focus:outline-none focus:ring-2 focus:ring-ring/20"
                             />
                         </div>
@@ -1110,10 +1057,10 @@ export function ProductsWorkspace({
                                 {canViewCosts && (
                                     <>
                                         <option value="margin_asc">
-                                            Lowest margin first
+                                            Least money left per sale
                                         </option>
                                         <option value="value_desc">
-                                            Highest stock value
+                                            Highest stock cost
                                         </option>
                                     </>
                                 )}
@@ -1141,13 +1088,13 @@ export function ProductsWorkspace({
                         </div>
                         <h2 className="mt-3 text-sm font-semibold text-foreground">
                             {hasActiveFilters
-                                ? "No products match these filters"
-                                : "Your catalog is empty"}
+                                ? "No items match these filters"
+                                : "You haven’t added any items yet"}
                         </h2>
                         <p className="mt-1 max-w-xs text-xs text-muted-foreground">
                             {hasActiveFilters
-                                ? "Clear your search or switch tabs to see your other items."
-                                : "Add your first product in seconds—just a name and selling price to start."}
+                                ? "Try a different search or reset the filters."
+                                : "Add your first item with a name and price. You can add a photo and options later."}
                         </p>
                         <div className="mt-4">
                             {hasActiveFilters ? (
@@ -1165,12 +1112,12 @@ export function ProductsWorkspace({
                                     className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg bg-foreground px-4 text-xs font-medium text-background"
                                 >
                                     <Plus className="h-3.5 w-3.5" />
-                                    Add first product
+                                    Add first item
                                 </button>
                             )}
                         </div>
                     </div>
-                ) : viewMode === "table" ? (
+                ) : displayedViewMode === "table" ? (
                     <div className="editorial-card overflow-hidden rounded-2xl border border-border bg-card">
                         <div className="overflow-x-auto">
                             <table className="w-full min-w-[740px] border-collapse text-left">
@@ -1192,7 +1139,7 @@ export function ProductsWorkspace({
                                         <th className="px-3 py-3">Shelf stock</th>
                                         {canViewCosts && (
                                             <th className="px-3 py-3">
-                                                Cost & margin
+                                                Cost & profit
                                             </th>
                                         )}
                                         <th className="py-3 pl-3 pr-4 text-right">
@@ -1319,6 +1266,32 @@ export function ProductsWorkspace({
                                                                             </span>
                                                                         ))}
                                                                 </div>
+                                                            )}
+                                                            {pageCount > 1 && (
+                                                                <nav
+                                                                    aria-label="Item pages"
+                                                                    className="flex items-center justify-between gap-3 rounded-xl border border-border bg-card px-3 py-2"
+                                                                >
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() => goToPage(currentPage - 1)}
+                                                                        disabled={currentPage <= 1}
+                                                                        className="min-h-10 rounded-lg border border-border px-3 text-sm font-medium disabled:opacity-40"
+                                                                    >
+                                                                        Previous
+                                                                    </button>
+                                                                    <p aria-live="polite" className="text-xs text-muted-foreground">
+                                                                        Page {currentPage} of {pageCount}
+                                                                    </p>
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() => goToPage(currentPage + 1)}
+                                                                        disabled={currentPage >= pageCount}
+                                                                        className="min-h-10 rounded-lg border border-border px-3 text-sm font-medium disabled:opacity-40"
+                                                                    >
+                                                                        Next
+                                                                    </button>
+                                                                </nav>
                                                             )}
                                                         </div>
                                                     </div>
@@ -1458,7 +1431,7 @@ export function ProductsWorkspace({
                                                                             {
                                                                                 product.lowestMarginPercent
                                                                             }
-                                                                            % margin
+                                                                            % left after item cost
                                                                         </p>
                                                                     )}
                                                             </div>
@@ -1479,7 +1452,7 @@ export function ProductsWorkspace({
                                                                     }
                                                                     className="cursor-pointer rounded-lg border border-border bg-card px-2.5 py-1 text-xs font-medium text-foreground transition-colors hover:bg-secondary"
                                                                 >
-                                                                    Restock
+                                                                    Add stock
                                                                 </button>
                                                             )}
 
@@ -1637,7 +1610,7 @@ export function ProductsWorkspace({
                                                 }
                                                 className="flex-1 cursor-pointer rounded-lg bg-secondary py-1.5 text-xs font-medium text-foreground hover:bg-secondary/80"
                                             >
-                                                Restock
+                                                Add stock
                                             </button>
                                         )}
                                         <Link

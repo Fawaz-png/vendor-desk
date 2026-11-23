@@ -1,36 +1,66 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# VendorDesk
 
-## Getting Started
+VendorDesk helps small businesses manage products, inventory, sales channels, and
+basic finances from a shared workspace. The app is built with Next.js, React,
+Drizzle ORM, and PostgreSQL (Neon).
 
-First, run the development server:
+## Requirements
+
+- Node.js and npm
+- A PostgreSQL database
+- Environment variables in `.env.local`:
+  - `DATABASE_URL_UNPOOLED` for Drizzle migrations
+  - `NEXT_PUBLIC_APP_URL` for public storefront links
+  - `PAYSTACK_SECRET_KEY` for bank-account verification during onboarding
+  - `BLOB_READ_WRITE_TOKEN` for public product photo uploads
+  - Better Auth configuration used by `src/shared/auth/auth.ts`
+
+Keep `.env.local` private and never commit credentials.
+
+## Local development
 
 ```bash
+npm install
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open [http://localhost:3000](http://localhost:3000).
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+Useful checks:
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+```bash
+npm run typecheck
+npm run lint -- src
+npm test
+```
 
-## Learn More
+## Database
 
-To learn more about Next.js, take a look at the following resources:
+Generate and apply schema migrations with:
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+```bash
+npm run db:generate
+npm run db:migrate
+```
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+Review generated migrations before applying them to a shared or production
+database. Product photos must be JPG, PNG, or WebP files up to 4 MB. The server
+decodes and resizes each photo, then uploads a metadata-stripped WebP copy to
+Vercel Blob with public access. The database stores each photo's workspace,
+public URL, and size so photo ownership and per-workspace limits can be checked.
+Each workspace can store up to 128 MB and upload up to 20 photos per hour.
+Older photos stored in the database remain available through
+`/api/uploads/product-image/{imageId}`. Apply the generated migration before
+enabling uploads or permanently deleting items with Blob photos.
 
-## Deploy on Vercel
+Set `BLOB_READ_WRITE_TOKEN` in `.env.local` for local work and in the Vercel
+project's environment variables for deployed environments. Keep it private;
+never put the token in source code or commit it.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## Workspaces and storefronts
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Each business has its own workspace and public shop at `/{slug}` when its shop
+is enabled. The item list searches, filters, sorts, and paginates on the server;
+exports fetch all matching items only when the user requests one. Workspace
+membership and role checks are enforced on server-side actions and queries.
+Staff views omit privileged financial details.

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useId, useRef } from "react";
 import { X } from "lucide-react";
 
 type SlideOverSheetProps = {
@@ -28,15 +28,38 @@ export function SlideOverSheet({
     footer,
     children,
 }: SlideOverSheetProps) {
+    const titleId = useId();
+    const panelRef = useRef<HTMLDivElement | null>(null);
+    const touchStartY = useRef<number | null>(null);
+
     useEffect(() => {
         if (!open) return;
 
         const prevOverflow = document.body.style.overflow;
+        const previouslyFocused = document.activeElement as HTMLElement | null;
         document.body.style.overflow = "hidden";
+        panelRef.current?.focus();
 
         function handleKeyDown(e: KeyboardEvent) {
             if (e.key === "Escape") {
                 onClose();
+                return;
+            }
+            if (e.key === "Tab" && panelRef.current) {
+                const focusable = panelRef.current.querySelectorAll<HTMLElement>(
+                    'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+                );
+                const first = focusable[0];
+                const last = focusable[focusable.length - 1];
+                if (!first || !last) {
+                    e.preventDefault();
+                } else if (e.shiftKey && document.activeElement === first) {
+                    e.preventDefault();
+                    last.focus();
+                } else if (!e.shiftKey && document.activeElement === last) {
+                    e.preventDefault();
+                    first.focus();
+                }
             }
         }
 
@@ -44,6 +67,7 @@ export function SlideOverSheet({
         return () => {
             document.body.style.overflow = prevOverflow;
             window.removeEventListener("keydown", handleKeyDown);
+            previouslyFocused?.focus();
         };
     }, [open, onClose]);
 
@@ -51,10 +75,10 @@ export function SlideOverSheet({
 
     return (
         <div
-            className="no-print fixed inset-0 z-50 flex justify-end"
+            className="no-print fixed inset-0 z-50 flex items-end sm:items-stretch sm:justify-end"
             role="dialog"
             aria-modal="true"
-            aria-labelledby="sheet-title"
+            aria-labelledby={titleId}
         >
             {/* Backdrop */}
             <div
@@ -65,17 +89,35 @@ export function SlideOverSheet({
 
             {/* Panel */}
             <div
+                ref={panelRef}
+                tabIndex={-1}
                 className={[
-                    "relative z-10 flex h-full w-full flex-col bg-card shadow-2xl border-l border-border",
-                    "mt-auto max-h-[94dvh] rounded-t-2xl sm:mt-0 sm:max-h-full sm:rounded-none",
+                    "relative z-10 flex max-h-[92dvh] w-full flex-col border-t border-border bg-card pb-[env(safe-area-inset-bottom)] shadow-2xl outline-none",
+                    "rounded-t-2xl sm:h-full sm:max-h-full sm:rounded-none sm:border-l sm:border-t-0 sm:pb-0",
                     WIDTH_CLASSES[width],
                 ].join(" ")}
             >
                 {/* Sticky Header */}
-                <div className="flex items-start justify-between gap-4 border-b border-border px-5 py-4">
+                <div className="border-b border-border px-5 pb-4 pt-3 sm:pt-4">
+                    <div
+                        className="mx-auto mb-3 h-1 w-10 touch-none rounded-full bg-muted-foreground/30 sm:hidden"
+                        aria-hidden="true"
+                        onTouchStart={(event) => {
+                            touchStartY.current = event.touches[0]?.clientY ?? null;
+                        }}
+                        onTouchEnd={(event) => {
+                            const startY = touchStartY.current;
+                            const endY = event.changedTouches[0]?.clientY;
+                            touchStartY.current = null;
+                            if (startY !== null && endY !== undefined && endY - startY > 50) {
+                                onClose();
+                            }
+                        }}
+                    />
+                    <div className="flex items-start justify-between gap-4">
                     <div className="min-w-0">
                         <h2
-                            id="sheet-title"
+                            id={titleId}
                             className="truncate text-base font-semibold text-foreground"
                         >
                             {title}
@@ -90,10 +132,11 @@ export function SlideOverSheet({
                         type="button"
                         onClick={onClose}
                         aria-label="Close panel"
-                        className="rounded-lg p-1.5 text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+                        className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
                     >
-                        <X className="h-4 w-4" />
+                        <X className="h-5 w-5" />
                     </button>
+                    </div>
                 </div>
 
                 {/* Scrollable Body */}

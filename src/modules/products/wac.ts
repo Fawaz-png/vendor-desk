@@ -19,19 +19,25 @@ export function calculateBatchRestockCost(
 ): BatchRestockCostResult {
     const { quantity, costInputMode, amountKobo, waybillFeeKobo = 0 } = input;
 
-    if (!Number.isInteger(quantity) || quantity <= 0) {
+    if (!Number.isSafeInteger(quantity) || quantity <= 0) {
         throw new Error("quantity must be a positive integer");
     }
-    if (!Number.isInteger(amountKobo) || amountKobo < 0) {
+    if (!Number.isSafeInteger(amountKobo) || amountKobo < 0) {
         throw new Error("amountKobo must be a non-negative integer");
     }
-    if (!Number.isInteger(waybillFeeKobo) || waybillFeeKobo < 0) {
+    if (!Number.isSafeInteger(waybillFeeKobo) || waybillFeeKobo < 0) {
         throw new Error("waybillFeeKobo must be a non-negative integer");
     }
 
     const goodsCostKobo =
         costInputMode === "UNIT_COST" ? quantity * amountKobo : amountKobo;
     const totalLandedCostKobo = goodsCostKobo + waybillFeeKobo;
+    if (
+        !Number.isSafeInteger(goodsCostKobo) ||
+        !Number.isSafeInteger(totalLandedCostKobo)
+    ) {
+        throw new Error("Restock cost is outside the supported range");
+    }
     const incomingUnitCostKobo = Math.round(totalLandedCostKobo / quantity);
 
     return {
@@ -70,45 +76,67 @@ export function calculateWeightedAverageCost(input: WacInput): WacResult {
     const { currentQty, currentUnitCostKobo, addedQty, incomingUnitCostKobo } =
         input;
 
-    if (!Number.isInteger(currentQty)) {
+    if (!Number.isSafeInteger(currentQty)) {
         throw new Error("currentQty must be an integer");
     }
-    if (!Number.isInteger(addedQty) || addedQty <= 0) {
+    if (!Number.isSafeInteger(addedQty) || addedQty <= 0) {
         throw new Error("addedQty must be a positive integer");
     }
     if (
         currentUnitCostKobo !== null &&
-        (!Number.isInteger(currentUnitCostKobo) || currentUnitCostKobo < 0)
+        (!Number.isSafeInteger(currentUnitCostKobo) || currentUnitCostKobo < 0)
     ) {
         throw new Error(
             "currentUnitCostKobo must be null or a non-negative integer",
         );
     }
-    if (!Number.isInteger(incomingUnitCostKobo) || incomingUnitCostKobo < 0) {
+    if (!Number.isSafeInteger(incomingUnitCostKobo) || incomingUnitCostKobo < 0) {
         throw new Error("incomingUnitCostKobo must be a non-negative integer");
     }
 
     const newQty = currentQty + addedQty;
     const restockTotalCostKobo = addedQty * incomingUnitCostKobo;
+    if (
+        !Number.isSafeInteger(newQty) ||
+        newQty > 2_147_483_647 ||
+        !Number.isSafeInteger(restockTotalCostKobo)
+    ) {
+        throw new Error("Updated inventory is outside the supported range");
+    }
 
     if (currentQty <= 0 || currentUnitCostKobo === null) {
+        const inventoryValueKobo =
+            Math.max(0, newQty) * incomingUnitCostKobo;
+        if (!Number.isSafeInteger(inventoryValueKobo)) {
+            throw new Error("Inventory value is outside the supported range");
+        }
         return {
             newQty,
             newUnitCostKobo: incomingUnitCostKobo,
             restockTotalCostKobo,
-            inventoryValueKobo: Math.max(0, newQty) * incomingUnitCostKobo,
+            inventoryValueKobo,
         };
     }
 
     const existingValueKobo = currentQty * currentUnitCostKobo;
     const combinedValueKobo = existingValueKobo + restockTotalCostKobo;
+    if (
+        !Number.isSafeInteger(existingValueKobo) ||
+        !Number.isSafeInteger(combinedValueKobo)
+    ) {
+        throw new Error("Inventory value is outside the supported range");
+    }
     const newUnitCostKobo = Math.round(combinedValueKobo / newQty);
+    const inventoryValueKobo = newQty * newUnitCostKobo;
+    if (!Number.isSafeInteger(inventoryValueKobo)) {
+        throw new Error("Inventory value is outside the supported range");
+    }
 
     return {
         newQty,
         newUnitCostKobo,
         restockTotalCostKobo,
-        inventoryValueKobo: newQty * newUnitCostKobo,
+        inventoryValueKobo,
     };
 }
 
@@ -147,7 +175,7 @@ export function allocateWaybillFee(
     lines: WaybillAllocationLine[],
     totalWaybillFeeKobo: number,
 ): number[] {
-    if (!Number.isInteger(totalWaybillFeeKobo) || totalWaybillFeeKobo < 0) {
+    if (!Number.isSafeInteger(totalWaybillFeeKobo) || totalWaybillFeeKobo < 0) {
         throw new Error("totalWaybillFeeKobo must be a non-negative integer");
     }
     if (lines.length === 0) {
@@ -155,10 +183,10 @@ export function allocateWaybillFee(
     }
 
     for (const line of lines) {
-        if (!Number.isInteger(line.goodsCostKobo) || line.goodsCostKobo < 0) {
+        if (!Number.isSafeInteger(line.goodsCostKobo) || line.goodsCostKobo < 0) {
             throw new Error("goodsCostKobo must be a non-negative integer");
         }
-        if (!Number.isInteger(line.quantity) || line.quantity <= 0) {
+        if (!Number.isSafeInteger(line.quantity) || line.quantity <= 0) {
             throw new Error("quantity must be a positive integer");
         }
     }

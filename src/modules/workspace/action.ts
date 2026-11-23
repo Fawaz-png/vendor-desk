@@ -50,7 +50,9 @@ export async function createWorkspaceAction(
         accountType: String(formData.get("accountType") ?? "BANK"),
         accountNumber: String(formData.get("accountNumber") ?? ""),
         accountName: String(formData.get("accountName") ?? ""),
-        openingBalanceNaira: formData.get("openingBalanceNaira") || 0,
+        openingBalanceNaira:
+            String(formData.get("openingBalanceNaira") ?? "").replace(/,/g, "") ||
+            0,
     };
 
     const parsed = createWorkspaceSchema.safeParse(raw);

@@ -7,7 +7,7 @@ import {
     getActionErrorMessage,
 } from "@/shared/lib/formatters";
 import { correctAverageCostAction } from "../actions";
-import { NairaInput } from "./naira-input";
+import { NairaInput } from "@/shared/components/naira-input";
 import { SlideOverSheet } from "./slide-over-sheet";
 
 export type CorrectCostTarget = {
@@ -33,16 +33,16 @@ export function CorrectCostSheet({
 }: CorrectCostSheetProps) {
     const title = target
         ? target.isDefault
-            ? `Update cost · ${target.productName}`
-            : `Update cost · ${target.productName} (${target.variantLabel})`
-        : "Update average cost";
+            ? `Update purchase price · ${target.productName}`
+            : `Update purchase price · ${target.productName} (${target.variantLabel})`
+        : "Update item cost";
 
     return (
         <SlideOverSheet
             open={open && target !== null}
             onClose={onClose}
             title={title}
-            subtitle="Set or fix this item's cost price without changing shelf stock or bank balances."
+            subtitle="Change what this item costs you. This won’t change your stock count or money balance."
             width="md"
         >
             {open && target ? (
@@ -91,7 +91,7 @@ function CorrectCostForm({
                 setError(getActionErrorMessage(result));
                 return;
             }
-            toast.success("Cost price updated");
+            toast.success("Purchase price updated");
             onSuccess?.();
             onClose();
         });
@@ -100,7 +100,7 @@ function CorrectCostForm({
     return (
         <form onSubmit={handleSubmit} className="space-y-4">
             <div className="flex items-center justify-between rounded-xl border border-border bg-secondary/40 px-4 py-3 text-xs">
-                <span className="text-muted-foreground">Current cost price</span>
+                <span className="text-muted-foreground">Current purchase price</span>
                 <span className="money font-semibold text-foreground">
                     {target.currentCostKobo !== null
                         ? formatNairaCompact(target.currentCostKobo)
@@ -110,7 +110,7 @@ function CorrectCostForm({
 
             <div className="space-y-1.5">
                 <label className="block text-xs font-medium text-foreground">
-                    New cost per item{" "}
+                    New purchase price per item{" "}
                     <span className="font-normal text-muted-foreground">
                         (leave empty to clear)
                     </span>
@@ -137,7 +137,7 @@ function CorrectCostForm({
                     maxLength={500}
                     value={reasonNote}
                     onChange={(event) => setReasonNote(event.target.value)}
-                    placeholder="e.g. Found supplier receipt, or fixed typo on opening stock"
+                    placeholder="e.g. I checked the supplier’s receipt"
                     className="w-full rounded-lg border border-input bg-card px-3 py-2 text-xs text-foreground focus:border-foreground/50 focus:outline-none focus:ring-2 focus:ring-ring/20"
                 />
             </div>

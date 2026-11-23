@@ -4,6 +4,12 @@ import {
     productStatusEnum,
     productTypeEnum,
 } from "@/db/schema/enums";
+import {
+    nonNegativeKoboSchema,
+    positiveQuantitySchema,
+    quantitySchema,
+    safeIntegerSchema,
+} from "@/shared/lib/numeric-validators";
 import { MOVEMENT_REASON_META } from "./constants";
 import { allocateWaybillFee, calculateBatchRestockCost } from "./wac";
 
@@ -26,30 +32,31 @@ const productImageUrlSchema = z
         (v) =>
             v === null ||
             v === undefined ||
-            v.startsWith("/uploads/") ||
+            /^\/api\/uploads\/product-image\/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(v) ||
+            /^\/uploads\/products\/[a-zA-Z0-9_-]+\/[0-9a-f-]{36}\.(jpg|png|webp)$/i.test(v) ||
             /^https?:\/\//i.test(v),
         "Image must be an uploaded photo or a valid http(s) link",
     );
 
 export const priceTierInputSchema = z.object({
-    minQty: z.number().int().min(2, "Pack tier quantity must be at least 2"),
-    unitPriceKobo: z.number().int().nonnegative("Price cannot be negative"),
+    minQty: quantitySchema.refine(
+        (value) => value >= 2,
+        "Pack tier quantity must be at least 2",
+    ),
+    unitPriceKobo: nonNegativeKoboSchema,
     label: optionalTrimmedString(60),
 });
 
 export const variantInputSchema = z.object({
     label: z.string().trim().min(1, "Option name is required").max(100),
     sku: optionalTrimmedString(64),
-    sellingPriceKobo: z
-        .number()
-        .int()
-        .nonnegative("Selling price cannot be negative"),
-    compareAtPriceKobo: z.number().int().nonnegative().nullable().optional(),
-    costPriceKobo: z.number().int().nonnegative().nullable().optional(),
+    sellingPriceKobo: nonNegativeKoboSchema,
+    compareAtPriceKobo: nonNegativeKoboSchema.nullable().optional(),
+    costPriceKobo: nonNegativeKoboSchema.nullable().optional(),
     trackStock: z.boolean().default(true),
     allowBackorder: z.boolean().default(false),
-    openingStockQty: z.number().int().nonnegative().default(0),
-    lowStockThreshold: z.number().int().nonnegative().nullable().optional(),
+    openingStockQty: quantitySchema.default(0),
+    lowStockThreshold: quantitySchema.nullable().optional(),
     priceTiers: z.array(priceTierInputSchema).max(10).optional(),
 });
 
@@ -84,6 +91,38 @@ export const createProductSchema = z
                 message: "Price details are required",
             });
         }
+
+        const variants = data.hasVariants
+            ? data.variants ?? []
+            : data.defaultVariant
+                ? [data.defaultVariant]
+                : [];
+        variants.forEach((variant, index) => {
+            if (!variant.trackStock) return;
+            const prices = [
+                variant.sellingPriceKobo,
+                variant.costPriceKobo,
+            ]            .filter(
+                (price): price is number =>
+                    price !== null && price !== undefined,
+            );
+            if (
+                prices.some(
+                    (price) =>
+                        !Number.isSafeInteger(
+                            variant.openingStockQty * price,
+                        ),
+                )
+            ) {
+                ctx.addIssue({
+                    code: "custom",
+                    path: data.hasVariants
+                        ? ["variants", index, "openingStockQty"]
+                        : ["defaultVariant", "openingStockQty"],
+                    message: "Shelf value is above the supported range.",
+                });
+            }
+        });
     });
 
 export const updateProductSchema = z.object({
@@ -101,11 +140,11 @@ export const updateVariantSchema = z.object({
     variantId: z.uuid(),
     label: z.string().trim().min(1, "Option name is required").max(100),
     sku: optionalTrimmedString(64),
-    sellingPriceKobo: z.number().int().nonnegative(),
-    compareAtPriceKobo: z.number().int().nonnegative().nullable().optional(),
+    sellingPriceKobo: nonNegativeKoboSchema,
+    compareAtPriceKobo: nonNegativeKoboSchema.nullable().optional(),
     trackStock: z.boolean(),
     allowBackorder: z.boolean(),
-    lowStockThreshold: z.number().int().nonnegative().nullable().optional(),
+    lowStockThreshold: quantitySchema.nullable().optional(),
     isActive: z.boolean(),
     priceTiers: z.array(priceTierInputSchema).max(10).optional(),
 });
@@ -114,6 +153,24 @@ export const addVariantSchema = variantInputSchema.extend({
     productId: z.uuid(),
     /** Optional new label to promote an existing single default variant in-place. */
     renameDefaultVariantTo: optionalTrimmedString(100),
+}).superRefine((variant, ctx) => {
+    const prices = [
+        variant.sellingPriceKobo,
+        variant.costPriceKobo,
+    ].filter((price): price is number => price !== null && price !== undefined);
+    if (
+        variant.trackStock &&
+        prices.some(
+            (price) =>
+                !Number.isSafeInteger(variant.openingStockQty * price),
+        )
+    ) {
+        ctx.addIssue({
+            code: "custom",
+            path: ["openingStockQty"],
+            message: "Shelf value is above the supported range.",
+        });
+    }
 });
 
 const occurredAtSchema = z.coerce.date().refine(
@@ -123,14 +180,17 @@ const occurredAtSchema = z.coerce.date().refine(
 
 const restockLineInputSchema = z.object({
     variantId: z.uuid("Select a valid product option."),
-    quantity: z.number().int().positive("Quantity must be at least 1."),
+    quantity: positiveQuantitySchema,
     costInputMode: z.enum(["UNIT_COST", "BATCH_TOTAL"]),
-    amountKobo: z.number().int().nonnegative("Cost cannot be negative."),
+    amountKobo: nonNegativeKoboSchema,
 });
 
 const restockPaymentInputSchema = z.object({
     accountId: z.uuid(),
-    amountKobo: z.number().int().positive("Payment must be greater than zero."),
+    amountKobo: nonNegativeKoboSchema.refine(
+        (value) => value > 0,
+        "Payment must be greater than zero.",
+    ),
 });
 
 const restockStopSchema = z.object({
@@ -147,7 +207,7 @@ export const restockMarketRunSchema = z
     .object({
         stops: z.array(restockStopSchema).min(1).max(50),
         waybill: z.object({
-            amountKobo: z.number().int().nonnegative(),
+            amountKobo: nonNegativeKoboSchema,
             paymentMode: z.enum([
                 "PAID_SEPARATELY",
                 "INCLUDED_WITH_SUPPLIER",
@@ -191,12 +251,29 @@ export const restockMarketRunSchema = z
             });
         }
 
+        const goodsCosts = allItems.map((item) =>
+            item.costInputMode === "UNIT_COST"
+                ? item.quantity * item.amountKobo
+                : item.amountKobo,
+        );
+        if (
+            goodsCosts.some((cost) => !Number.isSafeInteger(cost)) ||
+            !Number.isSafeInteger(
+                goodsCosts.reduce((sum, cost) => sum + cost, 0) +
+                    data.waybill.amountKobo,
+            )
+        ) {
+            ctx.addIssue({
+                code: "custom",
+                path: ["stops"],
+                message: "Restock total is above the supported range.",
+            });
+            return;
+        }
+
         const lineWaybills = allocateWaybillFee(
-            allItems.map((item) => ({
-                goodsCostKobo:
-                    item.costInputMode === "UNIT_COST"
-                        ? item.quantity * item.amountKobo
-                        : item.amountKobo,
+            allItems.map((item, index) => ({
+                goodsCostKobo: goodsCosts[index]!,
                 quantity: item.quantity,
             })),
             data.waybill.amountKobo,
@@ -245,6 +322,15 @@ export const restockMarketRunSchema = z
                     0,
                 );
 
+                if (!Number.isSafeInteger(paid)) {
+                    ctx.addIssue({
+                        code: "custom",
+                        path: ["stops", stopIndex, "payments"],
+                        message: "Payment total is above the supported range.",
+                    });
+                    return;
+                }
+
                 if (paid > payable) {
                     ctx.addIssue({
                         code: "custom",
@@ -273,13 +359,13 @@ export const restockMarketRunSchema = z
 const legacyRestockVariantSchema = z
     .object({
         variantId: z.uuid(),
-        quantity: z.number().int().positive("Quantity must be at least 1"),
+        quantity: positiveQuantitySchema,
         costInputMode: z.enum(["UNIT_COST", "BATCH_TOTAL"]),
-        amountKobo: z.number().int().nonnegative("Cost cannot be negative"),
-        waybillFeeKobo: z.number().int().nonnegative().default(0),
+        amountKobo: nonNegativeKoboSchema,
+        waybillFeeKobo: nonNegativeKoboSchema.default(0),
         fundingMode: z.enum(["ALREADY_OWNED", "RECORD_PAYMENT"]),
         /** Required when fundingMode === RECORD_PAYMENT. Can be 0 (full credit), partial, or full total. */
-        amountPaidNowKobo: z.number().int().nonnegative().optional(),
+        amountPaidNowKobo: nonNegativeKoboSchema.optional(),
         accountId: z.uuid().nullable().optional(),
         supplierId: z.uuid().nullable().optional(),
         newSupplierName: optionalTrimmedString(120),
@@ -288,6 +374,21 @@ const legacyRestockVariantSchema = z
         occurredAt: occurredAtSchema.optional(),
     })
     .superRefine((data, ctx) => {
+        const goodsCostKobo =
+            data.costInputMode === "UNIT_COST"
+                ? data.quantity * data.amountKobo
+                : data.amountKobo;
+        if (
+            !Number.isSafeInteger(goodsCostKobo) ||
+            !Number.isSafeInteger(goodsCostKobo + data.waybillFeeKobo)
+        ) {
+            ctx.addIssue({
+                code: "custom",
+                path: ["amountKobo"],
+                message: "Restock total is above the supported range.",
+            });
+            return;
+        }
         if (data.fundingMode !== "RECORD_PAYMENT") return;
 
         const { totalLandedCostKobo } = calculateBatchRestockCost({
@@ -344,7 +445,9 @@ export const adjustStockSchema = z
         variantId: z.uuid(),
         mode: z.enum(["DELTA", "SET_COUNT"]),
         /** For DELTA: signed non-zero integer. For SET_COUNT: target actual count on shelf. */
-        quantity: z.number().int(),
+        quantity: safeIntegerSchema
+            .min(-2_147_483_647)
+            .max(2_147_483_647),
         reason: z.enum(adjustmentReasons),
         note: optionalTrimmedString(500),
     })
@@ -387,7 +490,7 @@ export const reverseRestockSchema = z.object({
 
 export const correctAverageCostSchema = z.object({
     variantId: z.uuid(),
-    newCostPriceKobo: z.number().int().nonnegative().nullable(),
+    newCostPriceKobo: nonNegativeKoboSchema.nullable(),
     reasonNote: z
         .string()
         .trim()
@@ -416,7 +519,7 @@ export type RestockBatchInput = RestockMarketRunInput;
 
 export const batchAdjustStockItemSchema = z.object({
     variantId: z.uuid("Select a valid product option."),
-    actualCount: z.number().int().min(0, "Shelf count cannot be negative."),
+    actualCount: quantitySchema,
     reason: z.enum([
         "MANUAL_ADJUSTMENT",
         "DAMAGE",
@@ -464,9 +567,32 @@ export const bulkUpdateProductsSchema = z.discriminatedUnion("operation", [
         mode: z.enum(["PERCENT", "FIXED_KOBO"]),
         delta: z
             .number()
+            .max(Number.MAX_SAFE_INTEGER)
+            .min(Number.MIN_SAFE_INTEGER)
             .refine((v) => v !== 0, "Price adjustment cannot be zero."),
     }),
-]);
+]).superRefine((data, ctx) => {
+    if (data.operation !== "ADJUST_PRICE") return;
+    if (
+        data.mode === "PERCENT" &&
+        (data.delta <= -100 || Math.abs(data.delta) > 10_000)
+    ) {
+        ctx.addIssue({
+            code: "custom",
+            path: ["delta"],
+            message: "Percentage adjustment must be above -100% and no more than 10,000%.",
+        });
+    } else if (
+        data.mode === "FIXED_KOBO" &&
+        !Number.isSafeInteger(data.delta)
+    ) {
+        ctx.addIssue({
+            code: "custom",
+            path: ["delta"],
+            message: "Price adjustment is outside the supported range.",
+        });
+    }
+});
 
 export type BulkUpdateProductsInput = z.infer<typeof bulkUpdateProductsSchema>;
 

@@ -5,10 +5,12 @@ import {
     type ProductType,
 } from "@/modules/products/constants";
 import {
+    getCatalogInsights,
     getInventorySummary,
     listCatalogSelectors,
-    listProducts,
+    listProductsPage,
     listTrackedVariants,
+    PRODUCT_PAGE_SIZE,
     type ListProductsFilters,
     type ProductSortOption,
 } from "@/modules/products/queries";
@@ -76,6 +78,9 @@ export default async function ProductsPage({
     const rawSort = firstParam(resolvedParams.sort);
     const rawCategory = firstParam(resolvedParams.category);
     const rawSearch = firstParam(resolvedParams.q)?.trim() ?? "";
+    const rawPage = Number(firstParam(resolvedParams.page) ?? "1");
+    const currentPage =
+        Number.isSafeInteger(rawPage) && rawPage > 0 ? rawPage : 1;
 
     const filters: ListProductsFilters = {
         search: rawSearch || undefined,
@@ -102,14 +107,16 @@ export default async function ProductsPage({
                 : "updated_desc",
     };
 
-    const [products, summary, selectors, trackedVariants] = await Promise.all([
-        listProducts(ctx, { status: "ALL" }),
-        getInventorySummary(ctx),
-        listCatalogSelectors(ctx),
-        allowCost
-            ? listTrackedVariants(ctx, { tab: "ALL" })
-            : Promise.resolve([]),
-    ]);
+    const [productPage, summary, catalogInsights, selectors, trackedVariants] =
+        await Promise.all([
+            listProductsPage(ctx, filters, currentPage),
+            getInventorySummary(ctx),
+            getCatalogInsights(ctx),
+            listCatalogSelectors(ctx),
+            allowCost
+                ? listTrackedVariants(ctx, { tab: "ALL" })
+                : Promise.resolve([]),
+        ]);
 
     const restockableVariants = trackedVariants.map((v) => ({
         variantId: v.variantId,
@@ -124,9 +131,23 @@ export default async function ProductsPage({
 
     return (
         <ProductsWorkspace
+            key={JSON.stringify({
+                page: productPage.page,
+                search: rawSearch,
+                category: filters.categoryId,
+                status: filters.status,
+                type: filters.type,
+                stock: filters.stockFilter,
+                margin: filters.marginFilter,
+                sort: filters.sortBy,
+            })}
             businessName={vendor.businessName}
             canViewCosts={allowCost}
-            products={products}
+            products={productPage.items}
+            totalProducts={productPage.total}
+            currentPage={productPage.page}
+            pageSize={PRODUCT_PAGE_SIZE}
+            catalogInsights={catalogInsights}
             summary={summary}
             categories={selectors.categories}
             suppliers={selectors.suppliers}

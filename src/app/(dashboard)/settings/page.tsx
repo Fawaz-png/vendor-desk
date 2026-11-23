@@ -1,6 +1,4 @@
-import Link from "next/link";
 import {
-    ArrowRight,
     Building2,
     ExternalLink,
     Landmark,
@@ -21,7 +19,7 @@ export const metadata = {
 
 export default async function SettingsPage() {
     const { vendor, role } = await requireVendorPage();
-    const overview = await getWorkspaceOverview(vendor.id);
+    const overview = await getWorkspaceOverview(vendor.id, role);
 
     const baseUrl =
         process.env.NEXT_PUBLIC_APP_URL?.replace(/\/$/, "") ??
@@ -32,49 +30,46 @@ export default async function SettingsPage() {
     const sections = [
         {
             title: "Business details",
-            description: "Name, category, WhatsApp, Instagram, and receipt info.",
+            description: `${vendor.businessCategory || "Business"} · ${vendor.businessName}`,
             meta: vendor.businessCategory || "Profile",
-            href: "/settings/profile",
             icon: Building2,
             iconBg: "bg-accent text-accent-foreground",
         },
         {
             title: "Receiving accounts",
-            description: "Bank accounts and Cash on Hand shown on your invoices.",
-            meta: `${overview.accounts.length} active`,
-            href: "/accounts",
+            description:
+                role === "STAFF"
+                    ? "Account details are limited to owners and accountants."
+                    : `${overview.accounts.length} active account${overview.accounts.length === 1 ? "" : "s"}`,
+            meta: role === "STAFF" ? "Restricted" : `${overview.accounts.length} active`,
             icon: Landmark,
             iconBg: "bg-emerald-50 text-emerald-700",
         },
         {
             title: "Sales channels",
-            description: "Where customer orders come from across chat and web.",
+            description: "Channels selected during workspace setup.",
             meta: `${overview.salesChannelsCount} active`,
-            href: "/settings/channels",
             icon: Store,
             iconBg: "bg-amber-50 text-amber-700",
         },
         {
             title: "Delivery areas",
-            description: "Set delivery locations and dispatch fees for checkout.",
-            meta: "Zones & fees",
-            href: "/settings/delivery",
+            description: "Delivery area settings are not available yet.",
+            meta: "Not set up",
             icon: Truck,
             iconBg: "bg-sky-50 text-sky-700",
         },
         {
             title: "Team access",
-            description: "Invite staff or an accountant with role-based permissions.",
+            description: "Your current access level in this workspace.",
             meta: role,
-            href: "/settings/team",
             icon: Users,
             iconBg: "bg-secondary text-foreground",
         },
         {
             title: "Security & sessions",
-            description: "Change password and review active logins across devices.",
-            meta: "Account",
-            href: "/settings/security",
+            description: "Sign out from the account menu to end this session.",
+            meta: "Session active",
             icon: Shield,
             iconBg: "bg-rose-50 text-rose-700",
         },
@@ -87,8 +82,7 @@ export default async function SettingsPage() {
                     Settings
                 </h1>
                 <p className="mt-1 text-sm text-muted-foreground">
-                    Manage your business profile, receiving accounts, and workspace
-                    security.
+                    Review your workspace details and storefront link.
                 </p>
             </div>
 
@@ -98,10 +92,9 @@ export default async function SettingsPage() {
                     {sections.map((item) => {
                         const Icon = item.icon;
                         return (
-                            <Link
+                            <section
                                 key={item.title}
-                                href={item.href}
-                                className="editorial-card group flex flex-col justify-between rounded-2xl border border-border bg-card p-5 transition-colors hover:border-foreground/20"
+                                className="editorial-card flex flex-col justify-between rounded-2xl border border-border bg-card p-5"
                             >
                                 <div>
                                     <div className="flex items-center justify-between">
@@ -123,11 +116,7 @@ export default async function SettingsPage() {
                                     </p>
                                 </div>
 
-                                <span className="mt-4 inline-flex items-center gap-1 text-xs font-medium text-accent-foreground">
-                                    Manage
-                                    <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
-                                </span>
-                            </Link>
+                            </section>
                         );
                     })}
                 </div>

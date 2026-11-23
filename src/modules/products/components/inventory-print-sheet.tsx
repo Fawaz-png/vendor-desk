@@ -40,9 +40,9 @@ export function InventoryPrintSheet({
                 <thead>
                     <tr className="border-b border-border bg-secondary/60">
                         <th className="py-2 pr-3 font-semibold">Item</th>
-                        <th className="py-2 pr-3 font-semibold">SKU</th>
+                        <th className="py-2 pr-3 font-semibold">Item code</th>
                         <th className="py-2 pr-3 text-right font-semibold">
-                            Expected
+                            App count
                         </th>
                         <th className="py-2 pr-3 text-right font-semibold">
                             Shelf count
@@ -87,7 +87,7 @@ export function InventoryPrintSheet({
                                 colSpan={2}
                                 className="py-2 pr-3 font-semibold"
                             >
-                                Stock value at cost
+                                What you paid for stock
                             </td>
                             <td
                                 colSpan={3}

@@ -13,7 +13,9 @@ import {
     calculateBatchRestockCost,
     calculateWeightedAverageCost,
 } from "../wac";
-import { NairaInput } from "./naira-input";
+import { NairaInput } from "@/shared/components/naira-input";
+import { QuantityInput } from "@/shared/components/quantity-input";
+import { QuickTip } from "@/shared/components/quick-tip";
 import { SlideOverSheet } from "./slide-over-sheet";
 
 export type RestockableVariantOption = {
@@ -102,16 +104,16 @@ export function RestockSheet({
 }: RestockSheetProps) {
     const title = initialVariant
         ? initialVariant.isDefault
-            ? `Restock · ${initialVariant.productName}`
-            : `Restock · ${initialVariant.productName} (${initialVariant.variantLabel})`
-        : "Record restock / market run";
+            ? `Add stock · ${initialVariant.productName}`
+            : `Add stock · ${initialVariant.productName} (${initialVariant.variantLabel})`
+        : "Add stock from a purchase";
 
     return (
         <SlideOverSheet
             open={open}
             onClose={onClose}
             title={title}
-            subtitle="Bought new goods? Log them here to update your shelf, cost price, and account balance."
+            subtitle="Add the items you bought. We’ll update your stock and item cost, and record any payment you made."
             width="xl"
         >
             {open ? (
@@ -358,9 +360,9 @@ function RestockForm({
             if (unpaid > 0) {
                 const supplierName =
                     stop.supplierMode === "NEW"
-                        ? stop.newSupplierName.trim() || "New supplier"
+                        ? stop.newSupplierName.trim() || "New seller"
                         : supplierMap.get(stop.supplierId) ??
-                          "Unselected supplier";
+                          "No seller selected";
                 credits.push({ supplierName, amountKobo: unpaid });
             }
         });
@@ -371,7 +373,7 @@ function RestockForm({
             waybillKobo > 0
         ) {
             debits.push({
-                label: `${accountMap.get(waybillAccountId) ?? "Selected account"} (waybill)`,
+                label: `${accountMap.get(waybillAccountId) ?? "Selected account"} (delivery fee)`,
                 amountKobo: waybillKobo,
             });
         }
@@ -435,7 +437,7 @@ function RestockForm({
             for (const item of stop.items) {
                 const qty = Number.parseInt(item.quantity, 10);
                 if (!item.variantId) {
-                    setError("Select a product option for every row.");
+                    setError("Choose an item option for every row.");
                     return;
                 }
                 if (!Number.isInteger(qty) || qty <= 0) {
@@ -524,11 +526,7 @@ function RestockForm({
                 return;
             }
 
-            toast.success(
-                stops.length > 1 || preview.linePreviews.length > 1
-                    ? `Restocked ${preview.grandTotalUnits} units across ${preview.linePreviews.length} items`
-                    : `Added ${preview.grandTotalUnits} units to stock`,
-            );
+            toast.success(`Added ${preview.grandTotalUnits} items to stock`);
             onSuccess?.();
             onClose();
         });
@@ -537,7 +535,7 @@ function RestockForm({
     if (availableVariants.length === 0) {
         return (
             <div className="rounded-xl border border-border bg-secondary/40 p-5 text-center text-sm text-muted-foreground">
-                No stock-tracked products available yet. Add a physical product with stock tracking enabled first.
+                No items with stock counts yet. Add a physical item and turn on stock tracking first.
             </div>
         );
     }
@@ -545,9 +543,9 @@ function RestockForm({
     const submitLabel =
         preview.grandTotalUnits > 0
             ? stops.length > 1 || preview.linePreviews.length > 1
-                ? `Save market run (${preview.grandTotalUnits} units · ${formatNairaCompact(preview.grandTotalLandedKobo)})`
-                : `Add ${preview.grandTotalUnits} units (${formatNairaCompact(preview.grandTotalLandedKobo)})`
-            : "Save restock";
+                ? `Save buying trip (${preview.grandTotalUnits} items · ${formatNairaCompact(preview.grandTotalLandedKobo)})`
+                : `Add ${preview.grandTotalUnits} items (${formatNairaCompact(preview.grandTotalLandedKobo)})`
+            : "Save stock purchase";
 
     return (
         <form onSubmit={handleSubmit} className="space-y-5">
@@ -558,7 +556,7 @@ function RestockForm({
                         Purchase date
                     </p>
                     <p className="text-[11px] text-muted-foreground">
-                        Bought earlier this week? Backdate the bank debit & bill.
+                        Bought it earlier? Choose that date so your payment and amount still owed are recorded on the right day.
                     </p>
                 </div>
                 <input
@@ -672,18 +670,15 @@ function RestockForm({
                                                 <label className="block text-[11px] font-medium text-muted-foreground">
                                                     Qty added
                                                 </label>
-                                                <input
-                                                    type="number"
+                                                <QuantityInput
                                                     min={1}
-                                                    step={1}
-                                                    inputMode="numeric"
                                                     value={item.quantity}
-                                                    onChange={(e) =>
+                                                    onChange={(value) =>
                                                         updateStop(stop.key, (s) => ({
                                                             ...s,
                                                             items: s.items.map((l) =>
                                                                 l.key === item.key
-                                                                    ? { ...l, quantity: e.target.value }
+                                                                    ? { ...l, quantity: value }
                                                                     : l,
                                                             ),
                                                         }))
@@ -696,7 +691,7 @@ function RestockForm({
                                                 <div className="flex items-center justify-between">
                                                     <label className="text-[11px] font-medium text-muted-foreground">
                                                         {item.costInputMode === "UNIT_COST"
-                                                            ? "Cost per item"
+                                                            ? "What you paid per item"
                                                             : "Total for this line"}
                                                     </label>
                                                     <button
@@ -960,7 +955,7 @@ function RestockForm({
                                                         Split across another account
                                                     </button>
                                                     <span className="money text-muted-foreground">
-                                                        Balance owed:{" "}
+                                                        Still to pay:{" "}
                                                         <strong className="text-foreground">
                                                             {formatNairaCompact(unpaidBalance)}
                                                         </strong>
@@ -973,7 +968,7 @@ function RestockForm({
                                         <div className="space-y-1.5">
                                             <div className="flex items-center justify-between">
                                                 <label className="text-[11px] font-medium text-muted-foreground">
-                                                    Supplier{" "}
+                                                    Who did you buy from?{" "}
                                                     {supplierRequired ? (
                                                         <span className="text-destructive">* required for balance</span>
                                                     ) : (
@@ -992,8 +987,8 @@ function RestockForm({
                                                     className="text-[11px] font-medium text-accent-foreground hover:underline"
                                                 >
                                                     {stop.supplierMode === "EXISTING"
-                                                        ? "+ New supplier"
-                                                        : "Choose existing"}
+                                                        ? "+ Add a new seller"
+                                                        : "Choose saved seller"}
                                                 </button>
                                             </div>
 
@@ -1008,7 +1003,7 @@ function RestockForm({
                                                     }
                                                     className="w-full rounded-lg border border-input bg-card px-3 py-2 text-xs font-medium text-foreground"
                                                 >
-                                                    <option value="">No supplier selected</option>
+                                                    <option value="">Choose a seller</option>
                                                     {suppliers.map((sup) => (
                                                         <option key={sup.id} value={sup.id}>
                                                             {sup.name}
@@ -1075,24 +1070,28 @@ function RestockForm({
                     className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-border py-2.5 text-xs font-medium text-muted-foreground transition-colors hover:border-foreground/40 hover:bg-secondary/40 hover:text-foreground"
                 >
                     <Plus className="h-3.5 w-3.5" />
-                    Add another supplier to this market run
+                    Add another seller to this buying trip
                 </button>
             </div>
 
-            {/* Shared Waybill / Transport Section */}
+            {/* Shared delivery and transport fee */}
             <div className="space-y-3 rounded-2xl border border-border bg-secondary/30 p-4">
                 <div className="flex items-center gap-2">
                     <Truck className="h-4 w-4 text-muted-foreground" />
                     <div>
                         <p className="text-xs font-semibold text-foreground">
-                            Waybill / transport fee{" "}
+                            Delivery / transport fee{" "}
                             <span className="font-normal text-muted-foreground">
                                 (optional)
                             </span>
                         </p>
                         <p className="text-[11px] text-muted-foreground">
-                            Spread automatically across your items so your true average cost is accurate.
+                            We’ll share this fee across the items you bought, so each item’s cost includes delivery.
                         </p>
+                        <QuickTip className="mt-1">
+                            Adding delivery helps VendorDesk show a more useful
+                            item cost and profit estimate later.
+                        </QuickTip>
                     </div>
                 </div>
 
@@ -1114,12 +1113,12 @@ function RestockForm({
                                     },
                                     {
                                         id: "INCLUDED_WITH_SUPPLIER",
-                                        label: "On supplier bill",
+                                        label: "Add to amount owed",
                                         disabled: stops.length > 1,
                                     },
                                     {
                                         id: "ALREADY_OWNED",
-                                        label: "Don't touch bank",
+                                        label: "Already paid outside VendorDesk",
                                         disabled: false,
                                     },
                                 ] as const
@@ -1149,7 +1148,7 @@ function RestockForm({
                             >
                                 {accounts.map((acc) => (
                                     <option key={acc.id} value={acc.id}>
-                                        Waybill paid from: {acc.name}
+                                        Delivery fee paid from: {acc.name}
                                     </option>
                                 ))}
                             </select>
@@ -1190,7 +1189,7 @@ function RestockForm({
                                     → {formatNairaCompact(line.newCostKobo)}
                                 </span>
                                 {line.allocatedWaybillKobo > 0
-                                    ? " (waybill included)"
+                                    ? " (delivery fee included)"
                                     : ""}
                                 .
                             </li>

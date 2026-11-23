@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import { bulkUpdateProductsAction } from "../actions";
 import type { ProductStatus } from "../constants";
 import { getActionErrorMessage } from "@/shared/lib/formatters";
-import { NairaInput } from "./naira-input";
+import { NairaInput } from "@/shared/components/naira-input";
 import type { CategoryOption } from "./product-form-sheet";
 
 type BulkActionsBarProps = {
@@ -48,7 +48,7 @@ export function BulkActionsBar({
                 return;
             }
             toast.success(
-                `Updated status for ${selectedIds.length} product${selectedIds.length > 1 ? "s" : ""}`,
+                `Updated ${selectedIds.length} item${selectedIds.length > 1 ? "s" : ""}`,
             );
             setPanel(null);
             onComplete();
@@ -67,7 +67,7 @@ export function BulkActionsBar({
                 return;
             }
             toast.success(
-                `Moved ${selectedIds.length} product${selectedIds.length > 1 ? "s" : ""}`,
+                `Changed the group for ${selectedIds.length} item${selectedIds.length > 1 ? "s" : ""}`,
             );
             setPanel(null);
             onComplete();
@@ -103,7 +103,7 @@ export function BulkActionsBar({
                 return;
             }
             toast.success(
-                `Adjusted prices for ${selectedIds.length} product${selectedIds.length > 1 ? "s" : ""}`,
+                `Updated prices for ${selectedIds.length} item${selectedIds.length > 1 ? "s" : ""}`,
             );
             setPanel(null);
             onComplete();
@@ -111,7 +111,7 @@ export function BulkActionsBar({
     }
 
     return (
-        <div className="no-print fixed inset-x-0 bottom-4 z-40 mx-auto w-[calc(100%-1.5rem)] max-w-2xl">
+        <div className="no-print fixed inset-x-0 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-40 mx-auto max-h-[calc(100dvh-6rem)] w-[calc(100%-1.5rem)] max-w-2xl overflow-y-auto sm:bottom-4">
             <div className="rounded-2xl border border-foreground/15 bg-foreground px-4 py-3 text-primary-foreground shadow-2xl">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2 text-xs font-semibold">
@@ -196,9 +196,9 @@ export function BulkActionsBar({
                             }
                             className="flex-1 rounded-lg bg-card px-3 py-1.5 text-xs font-medium text-foreground"
                         >
-                            <option value="ACTIVE">Set Active</option>
-                            <option value="DRAFT">Set Draft</option>
-                            <option value="ARCHIVED">Archive selected</option>
+                            <option value="ACTIVE">Show in shop</option>
+                            <option value="DRAFT">Keep as draft</option>
+                            <option value="ARCHIVED">Archive items</option>
                         </select>
                         <button
                             type="button"
@@ -268,8 +268,9 @@ export function BulkActionsBar({
                         {priceMode === "PERCENT" ? (
                             <div className="relative flex-1">
                                 <input
-                                    type="number"
-                                    step="0.5"
+                                    type="text"
+                                    inputMode="decimal"
+                                    maxLength={8}
                                     value={percentInput}
                                     onChange={(e) =>
                                         setPercentInput(e.target.value)

@@ -12,11 +12,12 @@ import type { CreateWorkspaceInput } from "../../shared/lib/validators";
 
 import { AppError, getPgErrorCode } from "@/shared/lib/errors";
 
-const DEFAULT_SALES_CHANNELS = [
-    { name: "WhatsApp", slug: "whatsapp" },
-    { name: "Instagram", slug: "instagram" },
-    { name: "Storefront Link", slug: "storefront-link" },
-    { name: "Walk-in", slug: "walk-in" },
+const SALES_CHANNELS = [
+    { choice: "WhatsApp", name: "WhatsApp", slug: "whatsapp" },
+    { choice: "Instagram", name: "Instagram", slug: "instagram" },
+    { choice: "TikTok", name: "TikTok", slug: "tiktok" },
+    { choice: "Storefront", name: "Storefront Link", slug: "storefront-link" },
+    { choice: "Walk-in", name: "Walk-in", slug: "walk-in" },
 ];
 
 const DEFAULT_SPEND_CATEGORIES: Array<{
@@ -92,8 +93,13 @@ export async function createVendorWorkspace(
             });
 
             // 3. Seed financial accounts strictly from user choices.
-            const acceptsWalkIn = Boolean(
-                input.selectedChannels?.includes("Walk-in"),
+            const selectedChannels = SALES_CHANNELS.filter((channel) =>
+                input.selectedChannels?.some(
+                    (selectedChannel) => selectedChannel === channel.choice,
+                ),
+            );
+            const acceptsWalkIn = selectedChannels.some(
+                (channel) => channel.choice === "Walk-in",
             );
             const accountsToInsert: Array<typeof financialAccounts.$inferInsert> = [];
 
@@ -127,13 +133,15 @@ export async function createVendorWorkspace(
             }
 
             // 4. Seed default sales channels
-            await tx.insert(salesChannels).values(
-                DEFAULT_SALES_CHANNELS.map((ch) => ({
+            if (selectedChannels.length > 0) {
+                await tx.insert(salesChannels).values(
+                    selectedChannels.map((ch) => ({
                     vendorId: vendor.id,
                     name: ch.name,
                     slug: ch.slug,
-                })),
-            );
+                    })),
+                );
+            }
 
             // 5. Seed default spend categories mapped to accounting groups
             await tx.insert(spendCategories).values(

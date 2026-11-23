@@ -56,6 +56,8 @@ import {
     type RestockAccountOption,
 } from "./restock-sheet";
 import { StockHealthBar } from "./stock-health-bar";
+import { QuantityInput } from "@/shared/components/quantity-input";
+import { QuickTip } from "@/shared/components/quick-tip";
 import { formatNairaCompact, getActionErrorMessage } from "@/shared/lib/formatters";
 
 type InventorySummary = Awaited<ReturnType<typeof getInventorySummary>>;
@@ -68,6 +70,7 @@ type StocktakeReason =
     | "PROMO_GIFT"
     | "THEFT_LOSS"
     | "RETURN";
+type HistoryPeriod = "ALL" | "7D" | "30D" | "90D";
 type StocktakeDraft = {
     actualCount: string;
     reason: StocktakeReason;
@@ -114,6 +117,7 @@ export function InventoryWorkspace({
     const [categoryId, setCategoryId] = useState("");
     const [reasonFilter, setReasonFilter] =
         useState<InventoryMovementReason | "ALL">("ALL");
+    const [historyPeriod, setHistoryPeriod] = useState<HistoryPeriod>("ALL");
     const [movements, setMovements] = useState(initialMovements);
     const [hasMoreMovements, setHasMoreMovements] = useState(
         initialHasMoreMovements,
@@ -300,7 +304,7 @@ export function InventoryWorkspace({
                 toast.error(getActionErrorMessage(result));
                 return;
             }
-            toast.success("Restock reversed");
+            toast.success("Stock purchase undone");
             setUndoMovementId(null);
             setUndoNote("");
             router.refresh();
@@ -312,6 +316,7 @@ export function InventoryWorkspace({
         startTransition(async () => {
             const result = await listInventoryMovementsPageAction({
                 offset: nextMovementOffset,
+                period: historyPeriod,
             });
             if (!result.ok) {
                 toast.error(getActionErrorMessage(result));
@@ -331,6 +336,24 @@ export function InventoryWorkspace({
         });
     }
 
+    function changeHistoryPeriod(period: HistoryPeriod) {
+        if (period === historyPeriod || isPending) return;
+        setHistoryPeriod(period);
+        startTransition(async () => {
+            const result = await listInventoryMovementsPageAction({
+                offset: 0,
+                period,
+            });
+            if (!result.ok) {
+                toast.error(getActionErrorMessage(result));
+                return;
+            }
+            setMovements(result.data.items);
+            setHasMoreMovements(result.data.hasMore);
+            setNextMovementOffset(result.data.nextOffset);
+        });
+    }
+
     async function exportInventory(format: "xlsx" | "csv") {
         try {
             await exportTrackedInventory(filteredVariants, {
@@ -339,12 +362,12 @@ export function InventoryWorkspace({
             });
             toast.success(
                 format === "xlsx"
-                    ? "Inventory Excel workbook downloaded"
-                    : "Inventory CSV downloaded",
+                    ? "Stock list downloaded as an Excel workbook"
+                    : "Stock list downloaded as a CSV file",
             );
         } catch (error) {
             console.error("Could not export inventory.", error);
-            toast.error("Could not generate the inventory export.");
+            toast.error("Could not prepare the stock list download.");
         }
     }
 
@@ -387,10 +410,10 @@ export function InventoryWorkspace({
                 <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
                     <div>
                         <h1 className="text-xl font-semibold tracking-tight text-foreground sm:text-2xl">
-                            Inventory
+                            Stock
                         </h1>
                         <p className="mt-0.5 text-xs text-muted-foreground">
-                            Low-stock alerts, physical shelf counts, and stock movement history
+                            See what is running low, count what is on your shelf, and check past changes.
                         </p>
                     </div>
                     <div className="flex flex-wrap gap-2">
@@ -400,7 +423,7 @@ export function InventoryWorkspace({
                             className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-border bg-card px-3 text-xs font-medium hover:bg-muted/60"
                         >
                             <Printer className="h-3.5 w-3.5" />
-                            Print clipboard
+                            Print stock list
                         </button>
                         <button
                             type="button"
@@ -408,7 +431,7 @@ export function InventoryWorkspace({
                             className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-border bg-card px-3 text-xs font-medium hover:bg-muted/60"
                         >
                             <Download className="h-3.5 w-3.5" />
-                            Inventory Excel
+                            Download stock (Excel)
                         </button>
                         <button
                             type="button"
@@ -416,7 +439,7 @@ export function InventoryWorkspace({
                             className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-border bg-card px-3 text-xs font-medium hover:bg-muted/60"
                         >
                             <FileText className="h-3.5 w-3.5" />
-                            Inventory CSV
+                            Download stock (CSV)
                         </button>
                         {canViewCosts && (
                             <button
@@ -428,7 +451,7 @@ export function InventoryWorkspace({
                                 className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg bg-foreground px-3.5 text-xs font-medium text-background hover:opacity-90"
                             >
                                 <Truck className="h-3.5 w-3.5" />
-                                Record restock
+                                Add stock
                             </button>
                         )}
                     </div>
@@ -439,7 +462,7 @@ export function InventoryWorkspace({
                         <div className="flex flex-col justify-between rounded-2xl bg-[#18181B] px-5 py-4 text-[#FAF9F7] shadow-sm lg:col-span-5">
                             <div className="flex items-center justify-between gap-2">
                                 <p className="text-[11px] font-medium text-zinc-400">
-                                    Stock value at cost
+                                    What you paid for stock
                                 </p>
                                 <button
                                     type="button"
@@ -454,22 +477,28 @@ export function InventoryWorkspace({
                                 {renderMoney(summary.totalInventoryValueKobo ?? 0)}
                             </p>
                             <p className="mt-2.5 border-t border-white/10 pt-2.5 text-xs text-zinc-400">
-                                Retail {renderMoney(totalRetailValueKobo)} · {totalUnitsOnShelf.toLocaleString("en-NG")} units on shelf
+                                Could sell for {renderMoney(totalRetailValueKobo)} · {totalUnitsOnShelf.toLocaleString("en-NG")} pieces on shelf
                             </p>
                         </div>
                         <div className="editorial-card grid grid-cols-3 divide-x divide-border overflow-hidden rounded-2xl border border-border bg-card lg:col-span-7">
                             <Metric label="Running low" value={summary.lowStockVariantsCount} />
                             <Metric label="Out of stock" value={summary.outOfStockVariantsCount} />
-                            <Metric label="Missing cost" value={summary.missingCostVariantsCount ?? 0} />
+                            <Metric label="Purchase price missing" value={summary.missingCostVariantsCount ?? 0} />
                         </div>
                     </section>
                 ) : (
                     <section className="editorial-card grid grid-cols-3 divide-x divide-border overflow-hidden rounded-2xl border border-border bg-card">
-                        <Metric label="Units on shelf" value={totalUnitsOnShelf} />
+                        <Metric label="Items on shelf" value={totalUnitsOnShelf} />
                         <Metric label="Running low" value={summary.lowStockVariantsCount} />
                         <Metric label="Out of stock" value={summary.outOfStockVariantsCount} />
                     </section>
                 )}
+
+                <QuickTip>
+                    “Available” means what you have on the shelf after setting
+                    aside items for open orders. Count the items you can
+                    physically see when checking your stock.
+                </QuickTip>
 
                 <section className="editorial-card space-y-3 rounded-2xl border border-border bg-card p-4">
                     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
@@ -478,10 +507,10 @@ export function InventoryWorkspace({
                                 <AlertTriangle className="h-3.5 w-3.5" /> Needs attention
                             </TabButton>
                             <TabButton active={activeTab === "STOCKTAKE"} onClick={() => setActiveTab("STOCKTAKE")}>
-                                <ClipboardCheck className="h-3.5 w-3.5" /> Batch stocktake
+                                <ClipboardCheck className="h-3.5 w-3.5" /> Count stock
                             </TabButton>
                             <TabButton active={activeTab === "HISTORY"} onClick={() => setActiveTab("HISTORY")}>
-                                <History className="h-3.5 w-3.5" /> Stock history
+                                <History className="h-3.5 w-3.5" /> Stock changes
                             </TabButton>
                         </div>
                         {activeTab === "STOCKTAKE" && (
@@ -496,13 +525,19 @@ export function InventoryWorkspace({
                             </button>
                         )}
                     </div>
+                    {activeTab === "STOCKTAKE" && (
+                        <p className="rounded-lg bg-secondary/60 px-3 py-2 text-xs text-muted-foreground">
+                            Count what is physically on your shelf. Saving updates
+                            your stock count; it does not record a sale or payment.
+                        </p>
+                    )}
                     <div className="flex flex-col gap-2 sm:flex-row">
                         <label className="relative min-w-0 flex-1">
                             <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
                             <input
                                 value={search}
                                 onChange={(event) => setSearch(event.target.value)}
-                                placeholder={activeTab === "HISTORY" ? "Search product, SKU, or note..." : "Search tracked items or SKU..."}
+                                placeholder={activeTab === "HISTORY" ? "Search item, item code, or note..." : "Search items or item code..."}
                                 className="h-9 w-full rounded-lg border border-input bg-card pl-9 pr-3 text-xs outline-none focus:ring-2 focus:ring-ring/30"
                             />
                         </label>
@@ -531,6 +566,36 @@ export function InventoryWorkspace({
                             </select>
                         )}
                     </div>
+                    {activeTab === "HISTORY" && (
+                        <div
+                            className="flex flex-wrap gap-2"
+                            aria-label="Filter stock history by date"
+                        >
+                            {(
+                                [
+                                    ["ALL", "All time"],
+                                    ["7D", "7 days"],
+                                    ["30D", "30 days"],
+                                    ["90D", "90 days"],
+                                ] as const
+                            ).map(([period, label]) => (
+                                <button
+                                    key={period}
+                                    type="button"
+                                    aria-pressed={historyPeriod === period}
+                                    disabled={isPending}
+                                    onClick={() => changeHistoryPeriod(period)}
+                                    className={`min-h-10 rounded-full px-3 text-xs font-medium transition-colors disabled:opacity-50 ${
+                                        historyPeriod === period
+                                            ? "bg-foreground text-background"
+                                            : "bg-secondary text-muted-foreground hover:text-foreground"
+                                    }`}
+                                >
+                                    {label}
+                                </button>
+                            ))}
+                        </div>
+                    )}
                 </section>
 
                 {activeTab === "ATTENTION" && (
@@ -563,7 +628,100 @@ export function InventoryWorkspace({
                         {filteredVariants.length === 0 ? (
                             <EmptyState>No tracked items match your filters.</EmptyState>
                         ) : (
-                            <div className="overflow-x-auto">
+                            <>
+                                <div className="space-y-3 p-3 md:hidden">
+                                    {filteredVariants.map((variant) => {
+                                        const draft = stocktakeDrafts[variant.variantId];
+                                        const changed = Boolean(
+                                            draft &&
+                                                draft.actualCount !==
+                                                    String(variant.stockQuantity),
+                                        );
+                                        return (
+                                            <article
+                                                key={variant.variantId}
+                                                className="rounded-xl border border-border bg-card p-3"
+                                            >
+                                                <div className="flex items-start justify-between gap-3">
+                                                    <ItemLink variant={variant} />
+                                                    <span className="shrink-0 text-xs text-muted-foreground">
+                                                        Current:{" "}
+                                                        <span className="money font-medium text-foreground">
+                                                            {variant.stockQuantity}
+                                                        </span>
+                                                    </span>
+                                                </div>
+                                                <div className="mt-3 grid grid-cols-2 gap-3">
+                                                    <label className="space-y-1 text-xs text-muted-foreground">
+                                                        <span>Shelf count</span>
+                                                        <QuantityInput
+                                                            value={
+                                                                draft?.actualCount ??
+                                                                String(variant.stockQuantity)
+                                                            }
+                                                            onChange={(value) =>
+                                                                updateDraft(variant, {
+                                                                    actualCount: value,
+                                                                })
+                                                            }
+                                                            aria-label={`Shelf count for ${variant.productName}`}
+                                                            className="h-10 w-full rounded-md border border-input bg-card px-2 text-right text-sm"
+                                                        />
+                                                    </label>
+                                                    <label className="space-y-1 text-xs text-muted-foreground">
+                                                        <span>Reason</span>
+                                                        <select
+                                                            value={
+                                                                draft?.reason ??
+                                                                "MANUAL_ADJUSTMENT"
+                                                            }
+                                                            onChange={(event) =>
+                                                                updateDraft(variant, {
+                                                                    reason: event.target
+                                                                        .value as StocktakeReason,
+                                                                })
+                                                            }
+                                                            disabled={!changed}
+                                                            aria-label={`Reason for ${variant.productName}`}
+                                                            className="h-10 w-full rounded-md border border-input bg-card px-2 text-xs disabled:opacity-50"
+                                                        >
+                                                            {STOCKTAKE_REASONS.map(
+                                                                (reason) => (
+                                                                    <option
+                                                                        key={reason}
+                                                                        value={reason}
+                                                                    >
+                                                                        {
+                                                                            MOVEMENT_REASON_META[
+                                                                                reason
+                                                                            ].label
+                                                                        }
+                                                                    </option>
+                                                                ),
+                                                            )}
+                                                        </select>
+                                                    </label>
+                                                    <label className="col-span-2 space-y-1 text-xs text-muted-foreground">
+                                                        <span>Note (optional)</span>
+                                                        <input
+                                                            value={draft?.note ?? ""}
+                                                            onChange={(event) =>
+                                                                updateDraft(variant, {
+                                                                    note: event.target.value,
+                                                                })
+                                                            }
+                                                            disabled={!changed}
+                                                            placeholder="Add a note"
+                                                            maxLength={300}
+                                                            className="h-10 w-full rounded-md border border-input bg-card px-3 text-sm disabled:opacity-50"
+                                                        />
+                                                    </label>
+                                                </div>
+                                            </article>
+                                        );
+                                    })}
+                                </div>
+                                <div className="hidden overflow-x-auto md:block">
                                 <table className="w-full min-w-[760px] text-left text-xs">
                                     <thead className="bg-muted/40 text-muted-foreground">
                                         <tr>
@@ -585,10 +743,9 @@ export function InventoryWorkspace({
                                                     </td>
                                                     <td className="money px-4 py-3 text-right">{variant.stockQuantity}</td>
                                                     <td className="px-4 py-3 text-right">
-                                                        <input
-                                                            inputMode="numeric"
+                                                        <QuantityInput
                                                             value={draft?.actualCount ?? String(variant.stockQuantity)}
-                                                            onChange={(event) => updateDraft(variant, { actualCount: event.target.value })}
+                                                            onChange={(value) => updateDraft(variant, { actualCount: value })}
                                                             aria-label={`Shelf count for ${variant.productName}`}
                                                             className="h-8 w-24 rounded-md border border-input bg-card px-2 text-right text-xs"
                                                         />
@@ -621,7 +778,8 @@ export function InventoryWorkspace({
                                         })}
                                     </tbody>
                                 </table>
-                            </div>
+                                </div>
+                            </>
                         )}
                         {pendingStocktakeChanges.length > 100 && (
                             <p className="px-4 py-3 text-xs text-destructive">
@@ -793,7 +951,7 @@ function ItemLink({ variant }: { variant: TrackedVariantRow }) {
             <Link href={`/products/${variant.productId}`} className="font-semibold text-foreground hover:underline">
                 {variant.productName}{!variant.isDefault ? ` — ${variant.variantLabel}` : ""}
             </Link>
-            {variant.sku && <p className="mt-0.5 text-[11px] text-muted-foreground">SKU {variant.sku}</p>}
+            {variant.sku && <p className="mt-0.5 text-[11px] text-muted-foreground">Item code {variant.sku}</p>}
         </div>
     );
 }
@@ -848,7 +1006,7 @@ function VariantTable({
                             <td className="px-4 py-3 text-right">
                                 <div className="inline-flex gap-1.5">
                                     <button type="button" onClick={() => onAdjust(variant)} className="h-8 cursor-pointer rounded-lg border border-border px-2.5 text-xs">Fix count</button>
-                                    {canViewCosts && <button type="button" onClick={() => onRestock(variant)} className="h-8 cursor-pointer rounded-lg border border-border px-2.5 text-xs">Restock</button>}
+                                    {canViewCosts && <button type="button" onClick={() => onRestock(variant)} className="h-8 cursor-pointer rounded-lg border border-border px-2.5 text-xs">Add stock</button>}
                                 </div>
                             </td>
                         </tr>

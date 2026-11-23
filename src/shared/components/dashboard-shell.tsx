@@ -1,28 +1,19 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { toast } from "sonner";
 import {
-    ArrowLeftRight,
     Boxes,
     ChevronDown,
-    FileText,
     Home,
-    Landmark,
     LayoutDashboard,
     LogOut,
     Menu,
     Package,
-    PiggyBank,
     Plus,
-    ReceiptText,
     Settings,
-    ShoppingBag,
-    Tag,
-    Users,
-    Wallet,
 } from "lucide-react";
 import { signOut } from "@/shared/auth/auth-client";
 import { clearActiveVendorCookieAction } from "@/shared/auth/actions";
@@ -50,35 +41,18 @@ type NavItem = {
 
 const NAV_GROUPS: Array<{ title: string; items: NavItem[] }> = [
     {
-        title: "Overview",
+        title: "Your business",
         items: [{ label: "Dashboard", href: "/dashboard", icon: LayoutDashboard }],
     },
     {
-        title: "Sales",
+        title: "Sell and manage",
         items: [
-            { label: "Orders", href: "/orders", icon: ShoppingBag },
-            { label: "Customers", href: "/customers", icon: Users },
-            { label: "Discounts", href: "/discounts", icon: Tag },
+            { label: "My items", href: "/products", icon: Package },
+            { label: "Stock", href: "/inventory", icon: Boxes },
         ],
     },
     {
-        title: "Catalog",
-        items: [
-            { label: "Products", href: "/products", icon: Package },
-            { label: "Inventory", href: "/inventory", icon: Boxes },
-        ],
-    },
-    {
-        title: "Money",
-        items: [
-            { label: "Money Tracker", href: "/ledger", icon: ArrowLeftRight },
-            { label: "Accounts", href: "/accounts", icon: Landmark },
-            { label: "Bills", href: "/bills", icon: FileText },
-            { label: "Budgets", href: "/budgets", icon: PiggyBank },
-        ],
-    },
-    {
-        title: "Workspace",
+        title: "Account",
         items: [{ label: "Settings", href: "/settings", icon: Settings }],
     },
 ];
@@ -116,6 +90,7 @@ export function DashboardShell({
     const [menuOpen, setMenuOpen] = useState(false);
     const [quickAddOpen, setQuickAddOpen] = useState(false);
     const [isSigningOut, setIsSigningOut] = useState(false);
+    const touchStart = useRef<{ x: number; y: number } | null>(null);
 
     async function handleSignOut() {
         setIsSigningOut(true);
@@ -154,7 +129,7 @@ export function DashboardShell({
                                         href={item.href}
                                         onClick={onNavigate}
                                         className={cn(
-                                            "flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition-colors",
+                                            "flex min-h-11 items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors",
                                             active
                                                 ? "bg-secondary text-foreground"
                                                 : "text-muted-foreground hover:bg-muted/70 hover:text-foreground",
@@ -182,7 +157,22 @@ export function DashboardShell({
     const businessInitials = getInitials(vendor.businessName);
 
     return (
-        <div className="min-h-screen overflow-x-clip bg-background">
+        <div
+            className="min-h-screen overflow-x-clip bg-background"
+            onTouchStart={(event) => {
+                const touch = event.touches[0];
+                if (touch) touchStart.current = { x: touch.clientX, y: touch.clientY };
+            }}
+            onTouchEnd={(event) => {
+                const start = touchStart.current;
+                const touch = event.changedTouches[0];
+                touchStart.current = null;
+                if (!start || !touch) return;
+                const dx = touch.clientX - start.x;
+                if (Math.abs(touch.clientY - start.y) > 70) return;
+                if (!menuOpen && start.x <= 24 && dx > 80) setMenuOpen(true);
+            }}
+        >
             {/* Desktop Sidebar */}
             <aside className="no-print fixed inset-y-0 left-0 z-30 hidden w-60 flex-col border-r border-sidebar-border bg-sidebar lg:flex">
                 <div className="flex h-16 items-center gap-3 border-b border-sidebar-border px-4">
@@ -294,21 +284,21 @@ export function DashboardShell({
                     </Link>
 
                     <Link
-                        href="/orders"
+                        href="/products"
                         className={cn(
                             "flex flex-col items-center justify-center gap-1 py-1 text-[11px] font-medium",
-                            isRouteActive("/orders")
+                            isRouteActive("/products")
                                 ? "text-foreground"
                                 : "text-muted-foreground",
                         )}
                     >
-                        <ShoppingBag
+                        <Package
                             className={cn(
                                 "h-5 w-5",
-                                isRouteActive("/orders") && "text-accent-foreground",
+                                isRouteActive("/products") && "text-accent-foreground",
                             )}
                         />
-                        <span>Orders</span>
+                        <span>My items</span>
                     </Link>
 
                     {/* Center Quick-Add Button */}
@@ -324,21 +314,21 @@ export function DashboardShell({
                     </div>
 
                     <Link
-                        href="/ledger"
+                        href="/inventory"
                         className={cn(
                             "flex flex-col items-center justify-center gap-1 py-1 text-[11px] font-medium",
-                            isRouteActive("/ledger")
+                            isRouteActive("/inventory")
                                 ? "text-foreground"
                                 : "text-muted-foreground",
                         )}
                     >
-                        <Wallet
+                        <Boxes
                             className={cn(
                                 "h-5 w-5",
-                                isRouteActive("/ledger") && "text-accent-foreground",
+                                isRouteActive("/inventory") && "text-accent-foreground",
                             )}
                         />
-                        <span>Money</span>
+                        <span>Stock</span>
                     </Link>
 
                     <button
@@ -354,7 +344,27 @@ export function DashboardShell({
 
             {/* Mobile "More" Drawer */}
             <Sheet open={menuOpen} onOpenChange={setMenuOpen}>
-                <SheetContent side="left" className="flex w-72 flex-col p-0">
+                <SheetContent
+                    side="left"
+                    className="flex w-72 flex-col p-0"
+                    onTouchStart={(event) => {
+                        const touch = event.touches[0];
+                        if (touch) touchStart.current = { x: touch.clientX, y: touch.clientY };
+                    }}
+                    onTouchEnd={(event) => {
+                        const start = touchStart.current;
+                        const touch = event.changedTouches[0];
+                        touchStart.current = null;
+                        if (
+                            start &&
+                            touch &&
+                            start.x - touch.clientX > 80 &&
+                            Math.abs(touch.clientY - start.y) < 70
+                        ) {
+                            setMenuOpen(false);
+                        }
+                    }}
+                >
                     <SheetHeader className="border-b border-border px-4 py-4 text-left">
                         <SheetTitle className="flex items-center gap-2.5 text-sm font-semibold">
                             <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-foreground text-xs font-semibold text-background">
@@ -372,40 +382,40 @@ export function DashboardShell({
                 <SheetContent side="bottom" className="rounded-t-2xl px-5 pb-8 pt-5">
                     <SheetHeader className="mb-4 text-left">
                         <SheetTitle className="text-base font-semibold">
-                            Add a record
+                            Open a section
                         </SheetTitle>
                     </SheetHeader>
                     <div className="grid gap-2.5">
                         <Link
-                            href="/orders"
+                            href="/inventory"
                             onClick={() => setQuickAddOpen(false)}
                             className="flex items-center gap-3.5 rounded-xl border border-border bg-card p-3.5 active:bg-muted"
                         >
                             <span className="flex h-10 w-10 items-center justify-center rounded-full bg-emerald-50 text-emerald-700">
-                                <ShoppingBag className="h-4 w-4" />
+                                <Boxes className="h-4 w-4" />
                             </span>
                             <div>
-                                <p className="text-sm font-medium text-foreground">New order</p>
+                                <p className="text-sm font-medium text-foreground">Stock</p>
                                 <p className="text-xs text-muted-foreground">
-                                    Log a customer sale and generate a receipt
+                                    See what you have and what is running low
                                 </p>
                             </div>
                         </Link>
 
                         <Link
-                            href="/ledger"
+                            href="/settings"
                             onClick={() => setQuickAddOpen(false)}
                             className="flex items-center gap-3.5 rounded-xl border border-border bg-card p-3.5 active:bg-muted"
                         >
                             <span className="flex h-10 w-10 items-center justify-center rounded-full bg-rose-50 text-rose-700">
-                                <ReceiptText className="h-4 w-4" />
+                                <Settings className="h-4 w-4" />
                             </span>
                             <div>
                                 <p className="text-sm font-medium text-foreground">
-                                    Record an expense
+                                    Workspace settings
                                 </p>
                                 <p className="text-xs text-muted-foreground">
-                                    Track stock, delivery, packaging, or daily costs
+                                    Manage your business workspace
                                 </p>
                             </div>
                         </Link>
@@ -420,10 +430,10 @@ export function DashboardShell({
                             </span>
                             <div>
                                 <p className="text-sm font-medium text-foreground">
-                                    Add a product
+                                    Add an item
                                 </p>
                                 <p className="text-xs text-muted-foreground">
-                                    Set selling price, cost price, and stock count
+                                    Add a selling price, what you paid, and your stock count
                                 </p>
                             </div>
                         </Link>

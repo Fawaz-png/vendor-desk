@@ -28,7 +28,7 @@ export function ProductsPrintSheet({
                         {businessName}
                     </h1>
                     <p className="text-xs text-muted-foreground">
-                        Product Price List
+                        Item price list
                     </p>
                 </div>
                 <p className="text-xs text-muted-foreground">
@@ -77,7 +77,7 @@ export function ProductsPrintSheet({
                                     </p>
                                     {variant.priceTiers.length > 0 && (
                                         <p className="mt-0.5 text-[10px] text-muted-foreground">
-                                            Bulk:{" "}
+                                            Buy more and pay less:{" "}
                                             {variant.priceTiers
                                                 .map(
                                                     (t) =>

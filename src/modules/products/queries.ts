@@ -78,6 +78,8 @@ export type ListInventoryMovementsFilters = {
     offset?: number;
 };
 
+export const PRODUCT_PAGE_SIZE = 40;
+
 function redactCost(
     costKobo: number | null,
     allowCost: boolean,
@@ -85,9 +87,57 @@ function redactCost(
     return allowCost ? costKobo : null;
 }
 
+function safeIntegerFromDatabase(value: string | undefined, label: string) {
+    const parsed = Number(value ?? 0);
+    if (!Number.isSafeInteger(parsed)) {
+        throw new Error(`${label} exceeds the supported safe integer range.`);
+    }
+    return parsed;
+}
+
 /** Escapes %, _, and \ so user search strings are matched literally in ILIKE. */
 function escapeLikePattern(input: string): string {
     return input.replace(/[\\%_]/g, "\\$&");
+}
+
+function buildProductBaseConditions(
+    ctx: ProductQueryContext,
+    filters: ListProductsFilters,
+) {
+    const conditions = [eq(products.vendorId, ctx.vendorId)];
+
+    if (
+        filters.status &&
+        filters.status !== "ALL_ACTIVE_AND_DRAFT" &&
+        filters.status !== "ALL"
+    ) {
+        conditions.push(eq(products.status, filters.status));
+    } else if (!filters.status || filters.status === "ALL_ACTIVE_AND_DRAFT") {
+        conditions.push(ne(products.status, "ARCHIVED"));
+    }
+
+    if (filters.categoryId) {
+        conditions.push(eq(products.categoryId, filters.categoryId));
+    }
+    if (filters.type && filters.type !== "ALL") {
+        conditions.push(eq(products.type, filters.type));
+    }
+    if (filters.search?.trim()) {
+        const pattern = `%${escapeLikePattern(filters.search.trim())}%`;
+        conditions.push(
+            or(
+                ilike(products.name, pattern),
+                ilike(products.description, pattern),
+                sql`EXISTS (
+                    SELECT 1 FROM product_variants pv
+                    WHERE pv.vendor_id = ${ctx.vendorId}
+                      AND pv.product_id = ${products.id}
+                      AND (pv.label ILIKE ${pattern} ESCAPE '\\' OR pv.sku ILIKE ${pattern} ESCAPE '\\')
+                )`!,
+            )!,
+        );
+    }
+    return conditions;
 }
 
 /**
@@ -230,45 +280,32 @@ async function resolveRestockUndoState(
 export async function listProducts(
     ctx: ProductQueryContext,
     filters: ListProductsFilters = {},
+    pagination?: { limit: number; offset: number },
+    productIds?: string[],
 ) {
     const allowCost = canViewCostPrices(ctx.role);
-    const conditions = [eq(products.vendorId, ctx.vendorId)];
-
-    if (
-        filters.status &&
-        filters.status !== "ALL_ACTIVE_AND_DRAFT" &&
-        filters.status !== "ALL"
-    ) {
-        conditions.push(eq(products.status, filters.status));
-    } else if (!filters.status || filters.status === "ALL_ACTIVE_AND_DRAFT") {
-        conditions.push(ne(products.status, "ARCHIVED"));
+    const conditions = buildProductBaseConditions(ctx, filters);
+    if (productIds) {
+        if (productIds.length === 0) return [];
+        conditions.push(inArray(products.id, productIds));
     }
 
-    if (filters.categoryId) {
-        conditions.push(eq(products.categoryId, filters.categoryId));
-    }
+    const sortBy = filters.sortBy ?? "updated_desc";
+    const canPaginateInDatabase =
+        pagination !== undefined &&
+        (filters.stockFilter === undefined || filters.stockFilter === "ALL") &&
+        (filters.marginFilter === undefined || filters.marginFilter === "ALL") &&
+        !filters.hasPriceTiers &&
+        !filters.hasPromoPrice &&
+        ["updated_desc", "newest", "name_asc"].includes(sortBy);
+    const orderBy =
+        sortBy === "name_asc"
+            ? [asc(products.name), asc(products.id)]
+            : sortBy === "newest"
+                ? [desc(products.createdAt), desc(products.id)]
+                : [desc(products.updatedAt), desc(products.id)];
 
-    if (filters.type && filters.type !== "ALL") {
-        conditions.push(eq(products.type, filters.type));
-    }
-
-    if (filters.search?.trim()) {
-        const pattern = `%${escapeLikePattern(filters.search.trim())}%`;
-        conditions.push(
-            or(
-                ilike(products.name, pattern),
-                ilike(products.description, pattern),
-                sql`EXISTS (
-                    SELECT 1 FROM product_variants pv
-                    WHERE pv.vendor_id = ${ctx.vendorId}
-                      AND pv.product_id = ${products.id}
-                      AND (pv.label ILIKE ${pattern} ESCAPE '\\' OR pv.sku ILIKE ${pattern} ESCAPE '\\')
-                )`,
-            )!,
-        );
-    }
-
-    const productRows = await db
+    const productRowsQuery = db
         .select({
             id: products.id,
             name: products.name,
@@ -291,13 +328,16 @@ export async function listProducts(
             ),
         )
         .where(and(...conditions))
-        .orderBy(desc(products.updatedAt));
+        .orderBy(...orderBy);
+    const productRows = canPaginateInDatabase
+        ? await productRowsQuery.limit(pagination.limit).offset(pagination.offset)
+        : await productRowsQuery;
 
     if (productRows.length === 0) {
         return [];
     }
 
-    const productIds = productRows.map((p) => p.id);
+    const pageProductIds = productRows.map((p) => p.id);
 
     const variantRows = await db
         .select()
@@ -305,7 +345,7 @@ export async function listProducts(
         .where(
             and(
                 eq(productVariants.vendorId, ctx.vendorId),
-                inArray(productVariants.productId, productIds),
+                inArray(productVariants.productId, pageProductIds),
             ),
         )
         .orderBy(desc(productVariants.isDefault), asc(productVariants.createdAt));
@@ -535,6 +575,287 @@ export async function listProducts(
     return enriched;
 }
 
+export async function listProductsPage(
+    ctx: ProductQueryContext,
+    filters: ListProductsFilters,
+    page: number,
+    pageSize = PRODUCT_PAGE_SIZE,
+) {
+    const safePage = Math.max(1, Math.floor(page));
+    const safePageSize = Math.min(100, Math.max(1, Math.floor(pageSize)));
+    const allowCost = canViewCostPrices(ctx.role);
+    const conditions = buildProductBaseConditions(ctx, filters);
+    const activeVariantExists = sql`EXISTS (
+        SELECT 1 FROM ${productVariants}
+        WHERE ${productVariants.vendorId} = ${ctx.vendorId}
+          AND ${productVariants.productId} = ${products.id}
+          AND ${productVariants.isActive} = true
+    )`;
+    const trackedVariantExists = sql`EXISTS (
+        SELECT 1 FROM ${productVariants}
+        WHERE ${productVariants.vendorId} = ${ctx.vendorId}
+          AND ${productVariants.productId} = ${products.id}
+          AND ${productVariants.isActive} = true
+          AND ${productVariants.trackStock} = true
+    )`;
+    const lowStockExists = sql`EXISTS (
+        SELECT 1 FROM ${productVariants}
+        WHERE ${productVariants.vendorId} = ${ctx.vendorId}
+          AND ${productVariants.productId} = ${products.id}
+          AND ${productVariants.isActive} = true
+          AND ${productVariants.trackStock} = true
+          AND ${productVariants.lowStockThreshold} IS NOT NULL
+          AND ${productVariants.stockQuantity} - ${productVariants.reservedQuantity} > 0
+          AND ${productVariants.stockQuantity} - ${productVariants.reservedQuantity} <= ${productVariants.lowStockThreshold}
+    )`;
+    const outOfStockExists = sql`EXISTS (
+        SELECT 1 FROM ${productVariants}
+        WHERE ${productVariants.vendorId} = ${ctx.vendorId}
+          AND ${productVariants.productId} = ${products.id}
+          AND ${productVariants.isActive} = true
+          AND ${productVariants.trackStock} = true
+          AND ${productVariants.stockQuantity} - ${productVariants.reservedQuantity} <= 0
+    )`;
+    const hasMissingCost = sql`EXISTS (
+        SELECT 1 FROM ${productVariants}
+        WHERE ${productVariants.vendorId} = ${ctx.vendorId}
+          AND ${productVariants.productId} = ${products.id}
+          AND ${productVariants.isActive} = true
+          AND ${productVariants.costPriceKobo} IS NULL
+    )`;
+    const negativeMarginExists = sql`EXISTS (
+        SELECT 1 FROM ${productVariants}
+        WHERE ${productVariants.vendorId} = ${ctx.vendorId}
+          AND ${productVariants.productId} = ${products.id}
+          AND ${productVariants.isActive} = true
+          AND ${productVariants.costPriceKobo} IS NOT NULL
+          AND ${productVariants.sellingPriceKobo} > 0
+          AND floor((
+              (${productVariants.sellingPriceKobo}::numeric - ${productVariants.costPriceKobo}::numeric)
+              * 1000 / ${productVariants.sellingPriceKobo}::numeric
+          ) + 0.5) / 10 < 0
+    )`;
+    const underTwentyMarginExists = sql`EXISTS (
+        SELECT 1 FROM ${productVariants}
+        WHERE ${productVariants.vendorId} = ${ctx.vendorId}
+          AND ${productVariants.productId} = ${products.id}
+          AND ${productVariants.isActive} = true
+          AND ${productVariants.costPriceKobo} IS NOT NULL
+          AND ${productVariants.sellingPriceKobo} > 0
+          AND floor((
+              (${productVariants.sellingPriceKobo}::numeric - ${productVariants.costPriceKobo}::numeric)
+              * 1000 / ${productVariants.sellingPriceKobo}::numeric
+          ) + 0.5) / 10 < 20
+    )`;
+
+    if (filters.stockFilter === "IN_STOCK") {
+        conditions.push(
+            trackedVariantExists,
+            sql`NOT ${outOfStockExists}`,
+            sql`NOT ${lowStockExists}`,
+        );
+    } else if (filters.stockFilter === "LOW_STOCK") {
+        conditions.push(lowStockExists);
+    } else if (filters.stockFilter === "OUT_OF_STOCK") {
+        conditions.push(outOfStockExists);
+    } else if (filters.stockFilter === "LOW_OR_OUT") {
+        conditions.push(or(lowStockExists, outOfStockExists)!);
+    } else if (filters.stockFilter === "UNTRACKED") {
+        conditions.push(sql`NOT ${trackedVariantExists}`);
+    }
+
+    if (filters.hasPriceTiers) {
+        conditions.push(sql`EXISTS (
+            SELECT 1 FROM ${productVariants}
+            WHERE ${productVariants.vendorId} = ${ctx.vendorId}
+              AND ${productVariants.productId} = ${products.id}
+              AND ${productVariants.isActive} = true
+              AND EXISTS (
+                  SELECT 1 FROM ${productPriceTiers}
+                  WHERE ${productPriceTiers.vendorId} = ${ctx.vendorId}
+                    AND ${productPriceTiers.variantId} = ${productVariants.id}
+              )
+        )`);
+    }
+    if (filters.hasPromoPrice) {
+        conditions.push(sql`EXISTS (
+            SELECT 1 FROM ${productVariants}
+            WHERE ${productVariants.vendorId} = ${ctx.vendorId}
+              AND ${productVariants.productId} = ${products.id}
+              AND ${productVariants.isActive} = true
+              AND ${productVariants.compareAtPriceKobo} > ${productVariants.sellingPriceKobo}
+        )`);
+    }
+    if (allowCost && filters.marginFilter === "MISSING_COST") {
+        conditions.push(hasMissingCost);
+    } else if (allowCost && filters.marginFilter === "NEGATIVE") {
+        conditions.push(negativeMarginExists);
+    } else if (allowCost && filters.marginFilter === "UNDER_20") {
+        conditions.push(underTwentyMarginExists);
+    }
+
+    const allVariantPrice = (aggregate: "min" | "max", activeOnly: boolean) =>
+        sql`(
+            SELECT ${aggregate === "min" ? sql`min` : sql`max`}(${productVariants.sellingPriceKobo})
+            FROM ${productVariants}
+            WHERE ${productVariants.vendorId} = ${ctx.vendorId}
+              AND ${productVariants.productId} = ${products.id}
+              ${activeOnly ? sql`AND ${productVariants.isActive} = true` : sql``}
+        )`;
+    const activePrice = (aggregate: "min" | "max") =>
+        sql`CASE WHEN ${activeVariantExists}
+            THEN ${allVariantPrice(aggregate, true)}
+            ELSE ${allVariantPrice(aggregate, false)}
+        END`;
+    const minMargin = sql`(
+        SELECT min(floor((
+            (${productVariants.sellingPriceKobo}::numeric - ${productVariants.costPriceKobo}::numeric)
+            * 1000 / ${productVariants.sellingPriceKobo}::numeric
+        ) + 0.5) / 10)
+        FROM ${productVariants}
+        WHERE ${productVariants.vendorId} = ${ctx.vendorId}
+          AND ${productVariants.productId} = ${products.id}
+          AND ${productVariants.isActive} = true
+          AND ${productVariants.costPriceKobo} IS NOT NULL
+          AND ${productVariants.sellingPriceKobo} > 0
+    )`;
+    const trackedValue = sql`coalesce((
+        SELECT sum(greatest(${productVariants.stockQuantity}, 0)::numeric * ${productVariants.costPriceKobo}::numeric)
+        FROM ${productVariants}
+        WHERE ${productVariants.vendorId} = ${ctx.vendorId}
+          AND ${productVariants.productId} = ${products.id}
+          AND ${productVariants.isActive} = true
+          AND ${productVariants.trackStock} = true
+          AND ${productVariants.costPriceKobo} IS NOT NULL
+    ), 0)`;
+    const availableStock = sql`coalesce((
+        SELECT sum(${productVariants.stockQuantity} - ${productVariants.reservedQuantity})
+        FROM ${productVariants}
+        WHERE ${productVariants.vendorId} = ${ctx.vendorId}
+          AND ${productVariants.productId} = ${products.id}
+          AND ${productVariants.isActive} = true
+          AND ${productVariants.trackStock} = true
+    ), 0)`;
+    const effectiveSort =
+        !allowCost &&
+        (filters.sortBy === "margin_asc" || filters.sortBy === "value_desc")
+            ? "updated_desc"
+            : filters.sortBy ?? "updated_desc";
+    const orderBy =
+        effectiveSort === "newest"
+            ? [desc(products.createdAt), desc(products.id)]
+            : effectiveSort === "name_asc"
+              ? [asc(products.name), asc(products.id)]
+              : effectiveSort === "price_asc"
+                ? [asc(activePrice("min")), asc(products.id)]
+                : effectiveSort === "price_desc"
+                  ? [desc(activePrice("max")), desc(products.id)]
+                  : effectiveSort === "stock_asc"
+                    ? [
+                          asc(sql`CASE WHEN ${trackedVariantExists} THEN 0 ELSE 1 END`),
+                          asc(availableStock),
+                          asc(products.id),
+                      ]
+                    : effectiveSort === "margin_asc"
+                      ? [
+                            asc(sql`CASE WHEN ${minMargin} IS NULL THEN 1 ELSE 0 END`),
+                            asc(minMargin),
+                            asc(products.id),
+                        ]
+                      : effectiveSort === "value_desc"
+                        ? [desc(trackedValue), desc(products.id)]
+                        : [desc(products.updatedAt), desc(products.id)];
+
+    const totalResult = await db
+        .select({ total: sql<string>`count(*)::text` })
+        .from(products)
+        .where(and(...conditions));
+    const total = safeIntegerFromDatabase(totalResult[0]?.total, "The item count");
+    const pageCount = Math.max(1, Math.ceil(total / safePageSize));
+    const currentPage = Math.min(safePage, pageCount);
+    const idRows = await db
+        .select({ id: products.id })
+        .from(products)
+        .where(and(...conditions))
+        .orderBy(...orderBy)
+        .limit(safePageSize)
+        .offset((currentPage - 1) * safePageSize);
+    const orderedIds = idRows.map((row) => row.id);
+    const loadedItems = await listProducts(ctx, filters, undefined, orderedIds);
+    const itemsById = new Map(loadedItems.map((item) => [item.id, item]));
+    const items = orderedIds.flatMap((id) => {
+        const item = itemsById.get(id);
+        return item ? [item] : [];
+    });
+
+    return {
+        items,
+        total,
+        page: currentPage,
+    };
+}
+
+export async function getCatalogInsights(ctx: ProductQueryContext) {
+    const allowCost = canViewCostPrices(ctx.role);
+    const [row] = await db
+        .select({
+            totalUnitsOnShelf: sql<string>`coalesce(sum(case when ${productVariants.trackStock} then greatest(${productVariants.stockQuantity}, 0)::numeric else 0 end), 0)::text`,
+            totalRetailValueKobo: sql<string>`coalesce(sum(case when ${productVariants.trackStock} then greatest(${productVariants.stockQuantity}, 0)::numeric * ${productVariants.sellingPriceKobo}::numeric else 0 end), 0)::text`,
+            costedRetailValueKobo: allowCost
+                ? sql<string>`coalesce(sum(case when ${productVariants.trackStock} and ${productVariants.costPriceKobo} is not null then greatest(${productVariants.stockQuantity}, 0)::numeric * ${productVariants.sellingPriceKobo}::numeric else 0 end), 0)::text`
+                : sql<string>`0`,
+            costedCostValueKobo: allowCost
+                ? sql<string>`coalesce(sum(case when ${productVariants.trackStock} and ${productVariants.costPriceKobo} is not null then greatest(${productVariants.stockQuantity}, 0)::numeric * ${productVariants.costPriceKobo}::numeric else 0 end), 0)::text`
+                : sql<string>`0`,
+            lowMarginProductsCount: allowCost
+                ? sql<string>`count(distinct case when ${productVariants.sellingPriceKobo} > 0 and ${productVariants.costPriceKobo} is not null and ((${productVariants.sellingPriceKobo}::numeric - ${productVariants.costPriceKobo}::numeric) * 100 / ${productVariants.sellingPriceKobo}::numeric) < 20 then ${products.id} end)::text`
+                : sql<string>`0`,
+            draftProductsCount: sql<string>`count(distinct case when ${products.status} = 'DRAFT' then ${products.id} end)::text`,
+        })
+        .from(products)
+        .leftJoin(
+            productVariants,
+            and(
+                eq(productVariants.productId, products.id),
+                eq(productVariants.vendorId, ctx.vendorId),
+                eq(productVariants.isActive, true),
+            ),
+        )
+        .where(
+            and(
+                eq(products.vendorId, ctx.vendorId),
+                ne(products.status, "ARCHIVED"),
+            ),
+        );
+    return {
+        totalUnitsOnShelf: safeIntegerFromDatabase(
+            row?.totalUnitsOnShelf,
+            "The shelf total",
+        ),
+        totalRetailValueKobo: safeIntegerFromDatabase(
+            row?.totalRetailValueKobo,
+            "The retail value",
+        ),
+        projectedProfitKobo:
+            safeIntegerFromDatabase(
+                row?.costedRetailValueKobo,
+                "The costed retail value",
+            ) -
+            safeIntegerFromDatabase(
+                row?.costedCostValueKobo,
+                "The inventory cost value",
+            ),
+        lowMarginProductsCount: safeIntegerFromDatabase(
+            row?.lowMarginProductsCount,
+            "The low-profit item count",
+        ),
+        draftProductsCount: safeIntegerFromDatabase(
+            row?.draftProductsCount,
+            "The draft item count",
+        ),
+    };
+}
+
 export async function getProductDetail(
     ctx: ProductQueryContext,
     productId: string,
@@ -680,70 +1001,62 @@ export async function getProductDetail(
 export async function getInventorySummary(ctx: ProductQueryContext) {
     const allowCost = canViewCostPrices(ctx.role);
 
-    const rows = await db
+    const [row] = await db
         .select({
-            productId: products.id,
-            productStatus: products.status,
-            trackStock: productVariants.trackStock,
-            stockQuantity: productVariants.stockQuantity,
-            reservedQuantity: productVariants.reservedQuantity,
-            lowStockThreshold: productVariants.lowStockThreshold,
-            costPriceKobo: productVariants.costPriceKobo,
-            variantActive: productVariants.isActive,
+            activeProductsCount: sql<string>`count(distinct ${products.id})::text`,
+            activeVariantsCount: sql<string>`count(${productVariants.id})::text`,
+            lowStockVariantsCount: sql<string>`count(${productVariants.id}) filter (where ${productVariants.trackStock} and ${productVariants.lowStockThreshold} is not null and (${productVariants.stockQuantity}::numeric - ${productVariants.reservedQuantity}::numeric) > 0 and (${productVariants.stockQuantity}::numeric - ${productVariants.reservedQuantity}::numeric) <= ${productVariants.lowStockThreshold}::numeric)::text`,
+            outOfStockVariantsCount: sql<string>`count(${productVariants.id}) filter (where ${productVariants.trackStock} and (${productVariants.stockQuantity}::numeric - ${productVariants.reservedQuantity}::numeric) <= 0)::text`,
+            missingCostVariantsCount: sql<string>`count(${productVariants.id}) filter (where ${productVariants.costPriceKobo} is null)::text`,
+            totalInventoryValueKobo: allowCost
+                ? sql<string>`coalesce(sum(case when ${productVariants.trackStock} and ${productVariants.costPriceKobo} is not null and ${productVariants.stockQuantity} > 0 then ${productVariants.stockQuantity}::numeric * ${productVariants.costPriceKobo}::numeric else 0 end), 0)::text`
+                : sql<string>`0`,
         })
-        .from(productVariants)
-        .innerJoin(
-            products,
+        .from(products)
+        .leftJoin(
+            productVariants,
             and(
-                eq(products.id, productVariants.productId),
-                eq(products.vendorId, ctx.vendorId),
+                eq(productVariants.productId, products.id),
+                eq(productVariants.vendorId, ctx.vendorId),
+                eq(productVariants.isActive, true),
             ),
         )
         .where(
             and(
-                eq(productVariants.vendorId, ctx.vendorId),
-                ne(products.status, "ARCHIVED"),
-                eq(productVariants.isActive, true),
+                eq(products.vendorId, ctx.vendorId),
+                eq(products.status, "ACTIVE"),
             ),
         );
 
-    const uniqueProductIds = new Set<string>();
-    let lowStockVariantsCount = 0;
-    let outOfStockVariantsCount = 0;
-    let missingCostVariantsCount = 0;
-    let totalInventoryValueKobo = 0;
-
-    for (const row of rows) {
-        uniqueProductIds.add(row.productId);
-
-        if (row.costPriceKobo === null) {
-            missingCostVariantsCount += 1;
-        }
-
-        if (row.trackStock) {
-            const available = row.stockQuantity - row.reservedQuantity;
-            if (available <= 0) {
-                outOfStockVariantsCount += 1;
-            } else if (
-                row.lowStockThreshold !== null &&
-                available <= row.lowStockThreshold
-            ) {
-                lowStockVariantsCount += 1;
-            }
-
-            if (allowCost && row.costPriceKobo !== null && row.stockQuantity > 0) {
-                totalInventoryValueKobo += row.stockQuantity * row.costPriceKobo;
-            }
-        }
-    }
-
     return {
-        activeProductsCount: uniqueProductIds.size,
-        activeVariantsCount: rows.length,
-        lowStockVariantsCount,
-        outOfStockVariantsCount,
-        missingCostVariantsCount: allowCost ? missingCostVariantsCount : null,
-        totalInventoryValueKobo: allowCost ? totalInventoryValueKobo : null,
+        activeProductsCount: safeIntegerFromDatabase(
+            row?.activeProductsCount,
+            "The active item count",
+        ),
+        activeVariantsCount: safeIntegerFromDatabase(
+            row?.activeVariantsCount,
+            "The active option count",
+        ),
+        lowStockVariantsCount: safeIntegerFromDatabase(
+            row?.lowStockVariantsCount,
+            "The low-stock count",
+        ),
+        outOfStockVariantsCount: safeIntegerFromDatabase(
+            row?.outOfStockVariantsCount,
+            "The out-of-stock count",
+        ),
+        missingCostVariantsCount: allowCost
+            ? safeIntegerFromDatabase(
+                row?.missingCostVariantsCount,
+                "The missing-cost count",
+            )
+            : null,
+        totalInventoryValueKobo: allowCost
+            ? safeIntegerFromDatabase(
+                row?.totalInventoryValueKobo,
+                "The inventory cost value",
+            )
+            : null,
     };
 }
 

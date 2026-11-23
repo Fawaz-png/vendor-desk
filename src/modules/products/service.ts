@@ -14,10 +14,13 @@ import {
     auditLogs,
     bills,
     categories,
+    entityTags,
     financialAccounts,
     inventoryMovements,
     ledgerEntries,
+    orderItems,
     productPriceTiers,
+    productImageUploads,
     products,
     productVariants,
     suppliers,
@@ -139,6 +142,49 @@ function assertCostPrivilege(role: VendorMemberRole) {
     }
 }
 
+function isVercelBlobUrl(imageUrl: string | null | undefined) {
+    if (!imageUrl) return false;
+    try {
+        const url = new URL(imageUrl);
+        return (
+            url.protocol === "https:" &&
+            (url.hostname === "public.blob.vercel-storage.com" ||
+                url.hostname.endsWith(".public.blob.vercel-storage.com"))
+        );
+    } catch {
+        return false;
+    }
+}
+
+async function assertProductImageBelongsToVendor(
+    tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
+    vendorId: string,
+    imageUrl: string | null | undefined,
+) {
+    const internalImageId = imageUrl?.match(
+        /^\/api\/uploads\/product-image\/([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/i,
+    )?.[1];
+    if (!internalImageId && !isVercelBlobUrl(imageUrl)) return;
+
+    const conditions = [
+        eq(productImageUploads.vendorId, vendorId),
+        internalImageId
+            ? eq(productImageUploads.id, internalImageId)
+            : eq(productImageUploads.blobUrl, imageUrl!),
+    ];
+    const [upload] = await tx
+        .select({ id: productImageUploads.id })
+        .from(productImageUploads)
+        .where(and(...conditions))
+        .limit(1);
+    if (!upload) {
+        throw new ProductServiceError(
+            "FORBIDDEN",
+            "Choose a photo uploaded to this workspace.",
+        );
+    }
+}
+
 export async function createCategory(
     ctx: ProductActorContext,
     rawInput: { name: string },
@@ -199,6 +245,12 @@ export async function createProduct(
     const allowCost = canViewCostPrices(ctx.role);
 
     return db.transaction(async (tx) => {
+        await assertProductImageBelongsToVendor(
+            tx,
+            ctx.vendorId,
+            input.imageUrl,
+        );
+
         if (input.categoryId) {
             const [cat] = await tx
                 .select({ id: categories.id })
@@ -340,6 +392,12 @@ export async function updateProduct(
             throw new ProductServiceError("NOT_FOUND", "Product not found.");
         }
 
+        await assertProductImageBelongsToVendor(
+            tx,
+            ctx.vendorId,
+            input.imageUrl,
+        );
+
         if (input.categoryId) {
             const [cat] = await tx
                 .select({ id: categories.id })
@@ -398,6 +456,334 @@ export async function updateProduct(
         });
 
         return updated!;
+    });
+}
+
+export async function archiveProduct(
+    ctx: ProductActorContext,
+    rawProductId: string,
+) {
+    const parsed = duplicateProductSchema.safeParse({ productId: rawProductId });
+    if (!parsed.success) {
+        throw new ProductServiceError("VALIDATION_ERROR", "Invalid item.");
+    }
+
+    return db.transaction(async (tx) => {
+        const [product] = await tx
+            .select()
+            .from(products)
+            .where(
+                and(
+                    eq(products.vendorId, ctx.vendorId),
+                    eq(products.id, parsed.data.productId),
+                ),
+            )
+            .for("update")
+            .limit(1);
+        if (!product) {
+            throw new ProductServiceError("NOT_FOUND", "Item not found.");
+        }
+        if (product.status === "ARCHIVED") return product;
+
+        const [updated] = await tx
+            .update(products)
+            .set({ status: "ARCHIVED" })
+            .where(
+                and(
+                    eq(products.vendorId, ctx.vendorId),
+                    eq(products.id, product.id),
+                ),
+            )
+            .returning();
+        await tx.insert(auditLogs).values({
+            vendorId: ctx.vendorId,
+            actorUserId: ctx.actorUserId,
+            action: "PRODUCT_ARCHIVED",
+            entityType: "PRODUCT",
+            entityId: product.id,
+            metadata: { name: product.name, previousStatus: product.status },
+        });
+        return updated!;
+    });
+}
+
+export async function restoreProduct(
+    ctx: ProductActorContext,
+    rawProductId: string,
+) {
+    const parsed = duplicateProductSchema.safeParse({ productId: rawProductId });
+    if (!parsed.success) {
+        throw new ProductServiceError("VALIDATION_ERROR", "Invalid item.");
+    }
+
+    return db.transaction(async (tx) => {
+        const [product] = await tx
+            .select()
+            .from(products)
+            .where(
+                and(
+                    eq(products.vendorId, ctx.vendorId),
+                    eq(products.id, parsed.data.productId),
+                ),
+            )
+            .for("update")
+            .limit(1);
+        if (!product) {
+            throw new ProductServiceError("NOT_FOUND", "Item not found.");
+        }
+        if (product.status !== "ARCHIVED") return product;
+
+        const [archiveLog] = await tx
+            .select({ metadata: auditLogs.metadata })
+            .from(auditLogs)
+            .where(
+                and(
+                    eq(auditLogs.vendorId, ctx.vendorId),
+                    eq(auditLogs.entityType, "PRODUCT"),
+                    eq(auditLogs.entityId, product.id),
+                    eq(auditLogs.action, "PRODUCT_ARCHIVED"),
+                ),
+            )
+            .orderBy(desc(auditLogs.createdAt))
+            .limit(1);
+        const previousStatus =
+            archiveLog?.metadata?.previousStatus === "DRAFT" ? "DRAFT" : "ACTIVE";
+        const [updated] = await tx
+            .update(products)
+            .set({ status: previousStatus })
+            .where(
+                and(
+                    eq(products.vendorId, ctx.vendorId),
+                    eq(products.id, product.id),
+                ),
+            )
+            .returning();
+        await tx.insert(auditLogs).values({
+            vendorId: ctx.vendorId,
+            actorUserId: ctx.actorUserId,
+            action: "PRODUCT_RESTORED",
+            entityType: "PRODUCT",
+            entityId: product.id,
+            metadata: { name: product.name, restoredStatus: previousStatus },
+        });
+        return updated!;
+    });
+}
+
+export async function deleteProduct(
+    ctx: ProductActorContext,
+    rawProductId: string,
+    canRemoveBlobPhoto: boolean,
+) {
+    if (ctx.role !== "OWNER") {
+        throw new ProductServiceError(
+            "FORBIDDEN",
+            "Only the workspace owner can permanently delete an item.",
+        );
+    }
+    const parsed = duplicateProductSchema.safeParse({ productId: rawProductId });
+    if (!parsed.success) {
+        throw new ProductServiceError("VALIDATION_ERROR", "Invalid item.");
+    }
+
+    return db.transaction(async (tx) => {
+        const [product] = await tx
+            .select()
+            .from(products)
+            .where(
+                and(
+                    eq(products.vendorId, ctx.vendorId),
+                    eq(products.id, parsed.data.productId),
+                ),
+            )
+            .for("update")
+            .limit(1);
+        if (!product) {
+            throw new ProductServiceError("NOT_FOUND", "Item not found.");
+        }
+
+        const internalImageId = product.imageUrl?.match(
+            /^\/api\/uploads\/product-image\/([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/i,
+        )?.[1];
+        const [existingImageUpload] = product.imageUrl
+            ? await tx
+                  .select({
+                      id: productImageUploads.id,
+                      blobUrl: productImageUploads.blobUrl,
+                  })
+                  .from(productImageUploads)
+                  .where(
+                      and(
+                          eq(productImageUploads.vendorId, ctx.vendorId),
+                          internalImageId
+                              ? eq(productImageUploads.id, internalImageId)
+                              : eq(productImageUploads.blobUrl, product.imageUrl),
+                      ),
+                  )
+                  .limit(1)
+            : [];
+        const variants = await tx
+            .select({ id: productVariants.id })
+            .from(productVariants)
+            .where(
+                and(
+                    eq(productVariants.vendorId, ctx.vendorId),
+                    eq(productVariants.productId, product.id),
+                ),
+            )
+            .for("update");
+        const variantIds = variants.map((variant) => variant.id);
+        const movements =
+            variantIds.length > 0
+                ? await tx
+                      .select({
+                          id: inventoryMovements.id,
+                          reason: inventoryMovements.reason,
+                          billId: inventoryMovements.billId,
+                          ledgerEntryId: inventoryMovements.ledgerEntryId,
+                          orderId: inventoryMovements.orderId,
+                          reversedMovementId:
+                              inventoryMovements.reversedMovementId,
+                      })
+                      .from(inventoryMovements)
+                      .where(
+                          and(
+                              eq(inventoryMovements.vendorId, ctx.vendorId),
+                              inArray(inventoryMovements.variantId, variantIds),
+                          ),
+                      )
+                      .for("update")
+                : [];
+        const hasLinkedHistory = movements.some(
+            (movement) =>
+                movement.reason !== "OPENING_STOCK" ||
+                movement.billId !== null ||
+                movement.ledgerEntryId !== null ||
+                movement.orderId !== null ||
+                movement.reversedMovementId !== null,
+        );
+        const [orderItem] =
+            variantIds.length > 0
+                ? await tx
+                      .select({ id: orderItems.id })
+                      .from(orderItems)
+                      .where(
+                          and(
+                              eq(orderItems.vendorId, ctx.vendorId),
+                              inArray(orderItems.variantId, variantIds),
+                          ),
+                      )
+                      .limit(1)
+                : [];
+        const [productLedgerEntry] = await tx
+            .select({ id: ledgerEntries.id })
+            .from(ledgerEntries)
+            .where(
+                and(
+                    eq(ledgerEntries.vendorId, ctx.vendorId),
+                    eq(ledgerEntries.productId, product.id),
+                ),
+            )
+            .limit(1);
+
+        if (hasLinkedHistory || orderItem || productLedgerEntry) {
+            throw new ProductServiceError(
+                "CONFLICT",
+                "This item has stock or sales history, so it can't be deleted permanently. Archive it to hide it from your shop while keeping your records accurate.",
+            );
+        }
+        if (existingImageUpload?.blobUrl && !canRemoveBlobPhoto) {
+            throw new AppError(
+                "EXTERNAL_SERVICE_ERROR",
+                "Photo storage is not configured, so this item cannot be permanently deleted right now.",
+            );
+        }
+
+        if (movements.length > 0) {
+            await tx
+                .delete(inventoryMovements)
+                .where(
+                    and(
+                        eq(inventoryMovements.vendorId, ctx.vendorId),
+                        inArray(
+                            inventoryMovements.id,
+                            movements.map((movement) => movement.id),
+                        ),
+                    ),
+                );
+        }
+
+        if (variantIds.length > 0) {
+            await tx
+                .delete(productPriceTiers)
+                .where(
+                    and(
+                        eq(productPriceTiers.vendorId, ctx.vendorId),
+                        inArray(productPriceTiers.variantId, variantIds),
+                    ),
+                );
+            await tx
+                .delete(productVariants)
+                .where(
+                    and(
+                        eq(productVariants.vendorId, ctx.vendorId),
+                        inArray(productVariants.id, variantIds),
+                    ),
+                );
+        }
+
+        let blobUrl: string | null = null;
+        if (product.imageUrl) {
+            const [otherProductReference] = await tx
+                .select({ id: products.id })
+                .from(products)
+                .where(
+                    and(
+                        eq(products.imageUrl, product.imageUrl),
+                        ne(products.id, product.id),
+                    ),
+                )
+                .limit(1);
+            if (!otherProductReference) {
+                if (existingImageUpload) {
+                    blobUrl = existingImageUpload.blobUrl;
+                    await tx
+                        .delete(productImageUploads)
+                        .where(eq(productImageUploads.id, existingImageUpload.id));
+                }
+            }
+        }
+
+        await tx
+            .delete(entityTags)
+            .where(
+                and(
+                    eq(entityTags.vendorId, ctx.vendorId),
+                    eq(entityTags.entityType, "PRODUCT"),
+                    eq(entityTags.entityId, product.id),
+                ),
+            );
+        await tx
+            .delete(products)
+            .where(
+                and(
+                    eq(products.vendorId, ctx.vendorId),
+                    eq(products.id, product.id),
+                ),
+            );
+        await tx.insert(auditLogs).values({
+            vendorId: ctx.vendorId,
+            actorUserId: ctx.actorUserId,
+            action: "PRODUCT_DELETED",
+            entityType: "PRODUCT",
+            entityId: product.id,
+            metadata: {
+                name: product.name,
+                removedOpeningMovements: movements.length,
+            },
+        });
+
+        return { productName: product.name, blobUrl };
     });
 }
 
@@ -601,6 +987,23 @@ export async function updateVariant(
 
         const supportsStock = PRODUCT_TYPE_META[existing.productType].supportsStock;
         const trackStock = supportsStock ? input.trackStock : false;
+        if (
+            trackStock &&
+            (!Number.isSafeInteger(
+                Math.max(0, existing.variant.stockQuantity) *
+                    input.sellingPriceKobo,
+            ) ||
+                (existing.variant.costPriceKobo !== null &&
+                    !Number.isSafeInteger(
+                        Math.max(0, existing.variant.stockQuantity) *
+                            existing.variant.costPriceKobo,
+                    )))
+        ) {
+            throw new ProductServiceError(
+                "VALIDATION_ERROR",
+                "Shelf value is above the supported range.",
+            );
+        }
 
         const [updated] = await tx
             .update(productVariants)

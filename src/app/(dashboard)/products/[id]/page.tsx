@@ -52,6 +52,7 @@ export default async function ProductDetailPage({
     return (
         <ProductDetailWorkspace
             product={product}
+            canDeleteProducts={role === "OWNER"}
             categories={selectors.categories}
             suppliers={selectors.suppliers}
             accounts={selectors.accounts}

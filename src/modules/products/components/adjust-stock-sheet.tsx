@@ -9,6 +9,7 @@ import {
     type InventoryMovementReason,
 } from "../constants";
 import { getActionErrorMessage } from "@/shared/lib/formatters";
+import { QuantityInput } from "@/shared/components/quantity-input";
 import { SlideOverSheet } from "./slide-over-sheet";
 
 export type AdjustableVariantTarget = {
@@ -51,16 +52,16 @@ export function AdjustStockSheet({
 }: AdjustStockSheetProps) {
     const title = target
         ? target.isDefault
-            ? `Fix count · ${target.productName}`
-            : `Fix count · ${target.productName} (${target.variantLabel})`
-        : "Fix shelf count";
+            ? `Update stock · ${target.productName}`
+            : `Update stock · ${target.productName} (${target.variantLabel})`
+        : "Update stock count";
 
     return (
         <SlideOverSheet
             open={open && target !== null}
             onClose={onClose}
             title={title}
-            subtitle="Update shelf stock without touching your bank balance."
+            subtitle="Enter how many you have now, or add or remove a few. This won’t change your money balance."
             width="md"
         >
             {open && target ? (
@@ -281,14 +282,11 @@ function AdjustStockForm({
                     >
                         How many do you physically see on the shelf right now?
                     </label>
-                    <input
+                    <QuantityInput
                         id="adjust-actual-count"
-                        type="number"
                         min={0}
-                        step={1}
-                        inputMode="numeric"
                         value={actualCountInput}
-                        onChange={(e) => setActualCountInput(e.target.value)}
+                        onChange={setActualCountInput}
                         className="money w-full rounded-lg border border-input bg-card px-3 py-2.5 text-base font-semibold text-foreground focus:border-foreground/50 focus:outline-none focus:ring-2 focus:ring-ring/20"
                     />
                 </div>
@@ -333,14 +331,11 @@ function AdjustStockForm({
                                 </button>
                             </div>
                         )}
-                        <input
+                        <QuantityInput
                             id="adjust-delta-qty"
-                            type="number"
                             min={1}
-                            step={1}
-                            inputMode="numeric"
                             value={deltaQtyInput}
-                            onChange={(e) => setDeltaQtyInput(e.target.value)}
+                            onChange={setDeltaQtyInput}
                             className="money w-full rounded-lg border border-input bg-card px-3 py-2 text-base font-semibold text-foreground focus:border-foreground/50 focus:outline-none focus:ring-2 focus:ring-ring/20"
                         />
                     </div>
@@ -369,7 +364,7 @@ function AdjustStockForm({
                 </div>
             )}
 
-            {/* Reserved Stock Warning */}
+            {/* Items already set aside for orders */}
             {belowReserved && (
                 <div className="flex items-start gap-2.5 rounded-xl border border-warning/30 bg-warning/10 px-3.5 py-2.5 text-xs text-foreground">
                     <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning" />
@@ -379,9 +374,9 @@ function AdjustStockForm({
                         </span>{" "}
                         is below the{" "}
                         <span className="font-semibold">
-                            {target.reservedQuantity} held
+                            {target.reservedQuantity} set aside
                         </span>{" "}
-                        for open orders. You can still save the true shelf count.
+                        for customer orders. You can still save the true count.
                     </p>
                 </div>
             )}

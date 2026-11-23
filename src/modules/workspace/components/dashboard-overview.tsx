@@ -14,7 +14,6 @@ import {
     EyeOff,
     Landmark,
     Package,
-    Plus,
     ReceiptText,
     ShoppingBag,
     Wallet,
@@ -34,20 +33,33 @@ export type OverviewAccount = {
     type: "CASH" | "BANK" | "MOBILE_MONEY";
     bankName: string | null;
     accountNumber: string | null;
-    openingBalanceKobo: number;
+    balanceKobo: number;
     isDefaultCheckout: boolean;
+};
+
+export type OverviewOrder = {
+    id: string;
+    orderCode: string;
+    customerName: string;
+    totalKobo: number;
+    paymentStatus: "UNPAID" | "PART_PAID" | "PAID" | "PART_REFUNDED" | "REFUNDED";
+    createdAt: Date;
 };
 
 type DashboardOverviewProps = {
     firstName: string;
     businessName: string;
     storefrontUrl: string;
-    orderPrefix: string;
-    nextOrderSeq: number;
     accounts: OverviewAccount[];
+    canViewFinancials: boolean;
     totalBalanceKobo: number;
+    monthlyMoneyInKobo: number;
+    monthlyMoneyOutKobo: number;
+    customersOweKobo: number;
+    youOweKobo: number;
     productsCount: number;
     ordersCount: number;
+    recentOrders: OverviewOrder[];
     monthLabel: string;
     inventoryAlerts: {
         lowStockCount: number;
@@ -56,25 +68,26 @@ type DashboardOverviewProps = {
     };
 };
 
-const ORDER_TABS = ["All", "Pending", "Paid", "Part-paid"] as const;
-
 export function DashboardOverview({
     firstName,
     businessName,
     storefrontUrl,
-    orderPrefix,
-    nextOrderSeq,
     accounts,
+    canViewFinancials,
     totalBalanceKobo,
+    monthlyMoneyInKobo,
+    monthlyMoneyOutKobo,
+    customersOweKobo,
+    youOweKobo,
     productsCount,
     ordersCount,
+    recentOrders,
     monthLabel,
     inventoryAlerts,
 }: DashboardOverviewProps) {
     const router = useRouter();
     const [hideBalances, setHideBalances] = useState(false);
     const [selectedAccountId, setSelectedAccountId] = useState<string>("ALL");
-    const [orderTab, setOrderTab] = useState<(typeof ORDER_TABS)[number]>("All");
     const [copiedLink, setCopiedLink] = useState(false);
 
     const activeAccount =
@@ -83,7 +96,7 @@ export function DashboardOverview({
             : (accounts.find((a) => a.id === selectedAccountId) ?? null);
 
     const displayedBalanceKobo = activeAccount
-        ? activeAccount.openingBalanceKobo
+        ? activeAccount.balanceKobo
         : totalBalanceKobo;
     const stockAlertCount =
         inventoryAlerts.lowStockCount +
@@ -92,6 +105,18 @@ export function DashboardOverview({
 
     function renderAmount(kobo: number) {
         return hideBalances ? "₦••••••" : formatNaira(kobo);
+    }
+
+    function orderStatusLabel(status: OverviewOrder["paymentStatus"]) {
+        return status === "PART_PAID"
+            ? "Part paid"
+            : status === "UNPAID"
+                ? "Unpaid"
+                : status === "PART_REFUNDED"
+                    ? "Part refunded"
+                    : status === "REFUNDED"
+                        ? "Refunded"
+                        : "Paid";
     }
 
     async function handleCopyStorefront() {
@@ -123,7 +148,7 @@ export function DashboardOverview({
                         <DropdownMenuTrigger
                             aria-label={
                                 stockAlertCount > 0
-                                    ? `${stockAlertCount} inventory notifications`
+                                    ? `${stockAlertCount} stock alerts`
                                     : "Notifications"
                             }
                             className="relative inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg border border-border bg-card text-foreground transition-colors hover:bg-muted/60"
@@ -141,7 +166,7 @@ export function DashboardOverview({
                         >
                             <div className="px-2.5 py-2">
                                 <p className="text-sm font-semibold text-foreground">
-                                    Inventory alerts
+                                    Stock alerts
                                 </p>
                                 <p className="text-xs text-muted-foreground">
                                     {stockAlertCount > 0
@@ -172,23 +197,23 @@ export function DashboardOverview({
                                     onClick={() => router.push("/inventory")}
                                     className="cursor-pointer rounded-lg"
                                 >
-                                    {inventoryAlerts.missingCostCount} missing cost
-                                    {inventoryAlerts.missingCostCount === 1 ? "" : "s"}
+                                    {inventoryAlerts.missingCostCount} item
+                                    {inventoryAlerts.missingCostCount === 1 ? "" : "s"} missing its purchase price
                                 </DropdownMenuItem>
                             )}
                             {stockAlertCount === 0 && (
                                 <p className="px-2.5 pb-2 text-xs text-muted-foreground">
-                                    No low-stock or missing-cost alerts right now.
+                                    No low-stock or missing purchase-price alerts right now.
                                 </p>
                             )}
                         </DropdownMenuContent>
                     </DropdownMenu>
                     <Link
-                        href="/orders"
+                        href="/products"
                         className="hidden h-9 items-center gap-1.5 rounded-lg bg-foreground px-3.5 text-xs font-medium text-background transition-opacity hover:opacity-90 sm:inline-flex"
                     >
-                        <Plus className="h-3.5 w-3.5" />
-                        New order
+                        <Package className="h-3.5 w-3.5" />
+                        See my items
                     </Link>
                 </div>
             </div>
@@ -201,42 +226,49 @@ export function DashboardOverview({
                     <section className="rounded-2xl bg-[#18181B] p-5 text-[#FAF9F7] shadow-sm sm:p-6">
                         <div className="flex items-center justify-between">
                             <p className="text-xs font-medium text-zinc-400">
-                                {activeAccount ? activeAccount.name : "Total balance"}
+                                {activeAccount ? activeAccount.name : "Current balance"}
                             </p>
-                            <button
-                                type="button"
-                                onClick={() => setHideBalances((v) => !v)}
-                                aria-label={hideBalances ? "Show balances" : "Hide balances"}
-                                className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full bg-white/10 text-zinc-200 transition-colors hover:bg-white/15"
-                            >
-                                {hideBalances ? (
-                                    <EyeOff className="h-4 w-4" />
-                                ) : (
-                                    <Eye className="h-4 w-4" />
-                                )}
-                            </button>
+                            {canViewFinancials && (
+                                <button
+                                    type="button"
+                                    onClick={() => setHideBalances((v) => !v)}
+                                    aria-label={hideBalances ? "Show balances" : "Hide balances"}
+                                    className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full bg-white/10 text-zinc-200 transition-colors hover:bg-white/15"
+                                >
+                                    {hideBalances ? (
+                                        <EyeOff className="h-4 w-4" />
+                                    ) : (
+                                        <Eye className="h-4 w-4" />
+                                    )}
+                                </button>
+                            )}
                         </div>
 
-                        <p className="money mt-2 text-3xl font-semibold tracking-tight text-white sm:text-4xl">
-                            {renderAmount(displayedBalanceKobo)}
-                        </p>
+                        {canViewFinancials ? (
+                            <p className="money mt-2 text-3xl font-semibold tracking-tight text-white sm:text-4xl">
+                                {renderAmount(displayedBalanceKobo)}
+                            </p>
+                        ) : (
+                            <p className="mt-2 text-sm text-zinc-300">
+                                Balance details are only available to owners and accountants.
+                            </p>
+                        )}
 
-                        {activeAccount?.accountNumber ? (
+                        {canViewFinancials && activeAccount?.accountNumber ? (
                             <p className="mt-1 font-mono text-xs text-zinc-400">
                                 {activeAccount.bankName ? `${activeAccount.bankName} · ` : ""}
                                 {activeAccount.accountNumber}
                             </p>
-                        ) : (
+                        ) : canViewFinancials ? (
                             <p className="mt-1 text-xs text-zinc-400">
-                                Across {accounts.length}{" "}
-                                {accounts.length === 1 ? "account" : "accounts"} · Next order{" "}
-                                <span className="font-mono text-zinc-300">
-                                    {orderPrefix}-{nextOrderSeq}
-                                </span>
+                                {accounts.length > 0
+                                    ? `Across ${accounts.length} ${accounts.length === 1 ? "account" : "accounts"}`
+                                    : "No financial accounts have been set up yet."}
                             </p>
-                        )}
+                        ) : null}
 
                         {/* Horizontally Scrollable Account Pills */}
+                        {canViewFinancials && accounts.length > 0 && (
                         <div className="-mx-1 mt-5 flex gap-2 overflow-x-auto px-1 pb-0.5">
                             <button
                                 type="button"
@@ -270,31 +302,20 @@ export function DashboardOverview({
                                 );
                             })}
                         </div>
+                        )}
                     </section>
 
-                    {/* 4-Icon Mobile-First Quick Action Strip */}
+                    {/* Shortcuts only link to screens that are available. */}
                     <section className="grid grid-cols-4 gap-2.5 sm:gap-3">
                         <Link
-                            href="/orders"
+                            href="/inventory"
                             className="editorial-card flex flex-col items-center justify-center gap-2 rounded-2xl border border-border bg-card px-2 py-3.5 text-center transition-colors hover:bg-muted/60 active:scale-[0.98]"
                         >
                             <span className="flex h-9 w-9 items-center justify-center rounded-full bg-emerald-50 text-emerald-700">
-                                <ShoppingBag className="h-4 w-4" />
+                                <Package className="h-4 w-4" />
                             </span>
                             <span className="text-[11px] font-medium text-foreground sm:text-xs">
-                                New order
-                            </span>
-                        </Link>
-
-                        <Link
-                            href="/ledger"
-                            className="editorial-card flex flex-col items-center justify-center gap-2 rounded-2xl border border-border bg-card px-2 py-3.5 text-center transition-colors hover:bg-muted/60 active:scale-[0.98]"
-                        >
-                            <span className="flex h-9 w-9 items-center justify-center rounded-full bg-rose-50 text-rose-700">
-                                <ReceiptText className="h-4 w-4" />
-                            </span>
-                            <span className="text-[11px] font-medium text-foreground sm:text-xs">
-                                Record expense
+                                Stock
                             </span>
                         </Link>
 
@@ -303,10 +324,22 @@ export function DashboardOverview({
                             className="editorial-card flex flex-col items-center justify-center gap-2 rounded-2xl border border-border bg-card px-2 py-3.5 text-center transition-colors hover:bg-muted/60 active:scale-[0.98]"
                         >
                             <span className="flex h-9 w-9 items-center justify-center rounded-full bg-accent text-accent-foreground">
-                                <Package className="h-4 w-4" />
+                                <ShoppingBag className="h-4 w-4" />
                             </span>
                             <span className="text-[11px] font-medium text-foreground sm:text-xs">
-                                Product
+                                My items
+                            </span>
+                        </Link>
+
+                        <Link
+                            href="/settings"
+                            className="editorial-card flex flex-col items-center justify-center gap-2 rounded-2xl border border-border bg-card px-2 py-3.5 text-center transition-colors hover:bg-muted/60 active:scale-[0.98]"
+                        >
+                            <span className="flex h-9 w-9 items-center justify-center rounded-full bg-secondary text-foreground">
+                                <ReceiptText className="h-4 w-4" />
+                            </span>
+                            <span className="text-[11px] font-medium text-foreground sm:text-xs">
+                                Settings
                             </span>
                         </Link>
 
@@ -338,22 +371,22 @@ export function DashboardOverview({
                             </h2>
                             <p className="text-[11px] text-muted-foreground">{monthLabel}</p>
                         </div>
-                        <Link
-                            href="/ledger"
-                            className="text-xs font-medium text-accent-foreground hover:underline"
-                        >
-                            Open tracker
-                        </Link>
+                        {canViewFinancials && (
+                            <span className="text-[11px] text-muted-foreground">
+                                From your saved records
+                            </span>
+                        )}
                     </div>
 
+                    {canViewFinancials ? (
                     <div className="grid flex-1 grid-cols-2 divide-x divide-y divide-border">
                         <div className="p-4 sm:p-5">
                             <span className="flex h-8 w-8 items-center justify-center rounded-full bg-emerald-50 text-emerald-700">
                                 <ArrowDownLeft className="h-4 w-4" />
                             </span>
-                            <p className="mt-3 text-xs text-muted-foreground">Money in</p>
+                            <p className="mt-3 text-xs text-muted-foreground">Money received</p>
                             <p className="money mt-1 text-base font-semibold text-foreground sm:text-lg">
-                                {renderAmount(0)}
+                                {renderAmount(monthlyMoneyInKobo)}
                             </p>
                         </div>
 
@@ -361,9 +394,9 @@ export function DashboardOverview({
                             <span className="flex h-8 w-8 items-center justify-center rounded-full bg-rose-50 text-rose-700">
                                 <ArrowUpRight className="h-4 w-4" />
                             </span>
-                            <p className="mt-3 text-xs text-muted-foreground">Money out</p>
+                            <p className="mt-3 text-xs text-muted-foreground">Money spent</p>
                             <p className="money mt-1 text-base font-semibold text-foreground sm:text-lg">
-                                {renderAmount(0)}
+                                {renderAmount(monthlyMoneyOutKobo)}
                             </p>
                         </div>
 
@@ -372,10 +405,10 @@ export function DashboardOverview({
                                 <Clock className="h-4 w-4" />
                             </span>
                             <p className="mt-3 text-xs text-muted-foreground">
-                                Customers owe
+                                Customers still owe
                             </p>
                             <p className="money mt-1 text-base font-semibold text-foreground sm:text-lg">
-                                {renderAmount(0)}
+                                {renderAmount(customersOweKobo)}
                             </p>
                         </div>
 
@@ -383,17 +416,22 @@ export function DashboardOverview({
                             <span className="flex h-8 w-8 items-center justify-center rounded-full bg-accent text-accent-foreground">
                                 <ReceiptText className="h-4 w-4" />
                             </span>
-                            <p className="mt-3 text-xs text-muted-foreground">You owe</p>
+                            <p className="mt-3 text-xs text-muted-foreground">You still owe</p>
                             <p className="money mt-1 text-base font-semibold text-foreground sm:text-lg">
-                                {renderAmount(0)}
+                                {renderAmount(youOweKobo)}
                             </p>
                         </div>
                     </div>
+                    ) : (
+                        <div className="flex flex-1 items-center px-5 py-8 text-sm text-muted-foreground">
+                            Money details are only available to workspace owners and accountants.
+                        </div>
+                    )}
 
                     <div className="flex items-center justify-between border-t border-border bg-muted/40 px-5 py-3 text-xs text-muted-foreground">
                         <span>
                             {ordersCount} {ordersCount === 1 ? "order" : "orders"} ·{" "}
-                            {productsCount} {productsCount === 1 ? "product" : "products"}
+                            {productsCount} {productsCount === 1 ? "item" : "items"}
                         </span>
                         <Link
                             href="/settings"
@@ -405,53 +443,45 @@ export function DashboardOverview({
                 </section>
             </div>
 
-            {/* Recent Orders with Status Tabs */}
+            {/* Recent orders from the saved sales records. */}
             <section className="editorial-card rounded-2xl border border-border bg-card p-5 sm:p-6">
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                    <h2 className="text-sm font-semibold text-foreground">
-                        Recent orders
-                    </h2>
-
-                    <div className="flex items-center gap-1.5 overflow-x-auto">
-                        {ORDER_TABS.map((tab) => {
-                            const active = orderTab === tab;
-                            return (
-                                <button
-                                    key={tab}
-                                    type="button"
-                                    onClick={() => setOrderTab(tab)}
-                                    className={`shrink-0 cursor-pointer rounded-full px-3 py-1 text-xs font-medium transition-colors ${active
-                                            ? "bg-foreground text-background"
-                                            : "bg-secondary text-muted-foreground hover:text-foreground"
-                                        }`}
-                                >
-                                    {tab}
-                                </button>
-                            );
-                        })}
-                    </div>
-                </div>
-
-                <div className="mt-5 flex flex-col items-center justify-center rounded-xl border border-dashed border-border bg-background/60 px-6 py-10 text-center">
-                    <div className="flex h-10 w-10 items-center justify-center rounded-full bg-secondary text-muted-foreground">
-                        <ShoppingBag className="h-4 w-4" />
-                    </div>
-                    <p className="mt-3 text-sm font-medium text-foreground">
-                        No {orderTab === "All" ? "" : `${orderTab.toLowerCase()} `}orders
-                        yet
+                <h2 className="text-sm font-semibold text-foreground">
+                    Recent orders
+                </h2>
+                {!canViewFinancials ? (
+                    <p className="mt-3 text-sm text-muted-foreground">
+                        Order details are only available to workspace owners and accountants.
                     </p>
-                    <p className="mt-1 max-w-xs text-xs text-muted-foreground">
-                        Log an order from a DM or share your storefront link to start
-                        tracking sales and receipts.
+                ) : recentOrders.length === 0 ? (
+                    <p className="mt-3 rounded-xl border border-dashed border-border bg-background/60 px-5 py-8 text-center text-sm text-muted-foreground">
+                        No orders have been recorded yet.
                     </p>
-                    <Link
-                        href="/orders"
-                        className="mt-4 inline-flex h-9 items-center gap-1.5 rounded-lg bg-foreground px-3.5 text-xs font-medium text-background transition-opacity hover:opacity-90"
-                    >
-                        <Plus className="h-3.5 w-3.5" />
-                        Record first order
-                    </Link>
-                </div>
+                ) : (
+                    <div className="mt-4 divide-y divide-border">
+                        {recentOrders.map((order) => (
+                            <div
+                                key={order.id}
+                                className="flex flex-wrap items-center justify-between gap-3 py-3"
+                            >
+                                <div className="min-w-0">
+                                    <p className="truncate text-sm font-medium text-foreground">
+                                        {order.customerName}
+                                    </p>
+                                    <p className="text-xs text-muted-foreground">
+                                        {order.orderCode} · {orderStatusLabel(order.paymentStatus)} ·{" "}
+                                        {new Intl.DateTimeFormat("en-NG", {
+                                            dateStyle: "medium",
+                                            timeZone: "Africa/Lagos",
+                                        }).format(new Date(order.createdAt))}
+                                    </p>
+                                </div>
+                                <p className="money text-sm font-semibold text-foreground">
+                                    {renderAmount(order.totalKobo)}
+                                </p>
+                            </div>
+                        ))}
+                    </div>
+                )}
             </section>
         </div>
     );

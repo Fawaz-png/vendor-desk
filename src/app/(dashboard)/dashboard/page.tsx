@@ -15,7 +15,7 @@ export const metadata = {
 export default async function DashboardPage() {
     const { user, vendor, role } = await requireVendorPage();
     const [overview, inventorySummary] = await Promise.all([
-        getWorkspaceOverview(vendor.id),
+        getWorkspaceOverview(vendor.id, role),
         getInventorySummary({ vendorId: vendor.id, role }),
     ]);
 
@@ -30,23 +30,37 @@ export default async function DashboardPage() {
         year: "numeric",
         timeZone: "Africa/Lagos",
     }).format(new Date());
+    type WorkspaceAccount = (typeof overview.accounts)[number];
+    const accounts = overview.accounts
+        .filter(
+            (
+                account,
+            ): account is WorkspaceAccount & {
+                type: Exclude<WorkspaceAccount["type"], "OTHER">;
+            } => account.type !== "OTHER",
+        )
+        .map((account) => ({
+            ...account,
+            accountNumber: account.accountNumber
+                ? `•••• ${account.accountNumber.slice(-4)}`
+                : null,
+        }));
 
     return (
         <DashboardOverview
             firstName={firstName}
             businessName={vendor.businessName}
             storefrontUrl={storefrontUrl}
-            orderPrefix={vendor.orderPrefix}
-            nextOrderSeq={vendor.nextOrderSeq}
-            accounts={overview.accounts.filter(
-                (account): account is Extract<
-                    (typeof overview.accounts)[number],
-                    { type: "BANK" | "MOBILE_MONEY" | "CASH" }
-                > => account.type !== "OTHER",
-            )}
-            totalBalanceKobo={overview.totalOpeningBalanceKobo}
+            accounts={accounts}
+            canViewFinancials={overview.canViewFinancials}
+            totalBalanceKobo={overview.totalBalanceKobo}
+            monthlyMoneyInKobo={overview.monthlyMoneyInKobo}
+            monthlyMoneyOutKobo={overview.monthlyMoneyOutKobo}
+            customersOweKobo={overview.customersOweKobo}
+            youOweKobo={overview.youOweKobo}
             productsCount={overview.productsCount}
             ordersCount={overview.ordersCount}
+            recentOrders={overview.recentOrders}
             monthLabel={monthLabel}
             inventoryAlerts={{
                 lowStockCount: inventorySummary.lowStockVariantsCount,
