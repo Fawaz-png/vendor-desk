@@ -48,11 +48,13 @@ export default async function DashboardPage() {
 
     return (
         <DashboardOverview
+            workspaceId={vendor.id}
             firstName={firstName}
             businessName={vendor.businessName}
             storefrontUrl={storefrontUrl}
             accounts={accounts}
             canViewFinancials={overview.canViewFinancials}
+            canCreateOrders={role === "OWNER" || role === "STAFF"}
             totalBalanceKobo={overview.totalBalanceKobo}
             monthlyMoneyInKobo={overview.monthlyMoneyInKobo}
             monthlyMoneyOutKobo={overview.monthlyMoneyOutKobo}

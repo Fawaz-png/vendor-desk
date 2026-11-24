@@ -9,6 +9,7 @@ type SlideOverSheetProps = {
     title: string;
     subtitle?: string;
     width?: "md" | "lg" | "xl";
+    mobileFullScreen?: boolean;
     footer?: React.ReactNode;
     children: React.ReactNode;
 };
@@ -19,30 +20,58 @@ const WIDTH_CLASSES: Record<NonNullable<SlideOverSheetProps["width"]>, string> =
     xl: "sm:max-w-2xl",
 };
 
+const activeScrollLocks = new Set<symbol>();
+let previousBodyOverflow = "";
+let previousDocumentOverflow = "";
+
+function acquirePageScrollLock(): () => void {
+    const lock = Symbol("slide-over-scroll-lock");
+
+    if (activeScrollLocks.size === 0) {
+        previousBodyOverflow = document.body.style.overflow;
+        previousDocumentOverflow = document.documentElement.style.overflow;
+        document.body.style.overflow = "hidden";
+        document.documentElement.style.overflow = "hidden";
+    }
+
+    activeScrollLocks.add(lock);
+
+    return () => {
+        if (!activeScrollLocks.delete(lock) || activeScrollLocks.size > 0) return;
+        document.body.style.overflow = previousBodyOverflow;
+        document.documentElement.style.overflow = previousDocumentOverflow;
+    };
+}
+
 export function SlideOverSheet({
     open,
     onClose,
     title,
     subtitle,
     width = "lg",
+    mobileFullScreen = false,
     footer,
     children,
 }: SlideOverSheetProps) {
     const titleId = useId();
     const panelRef = useRef<HTMLDivElement | null>(null);
     const touchStartY = useRef<number | null>(null);
+    const onCloseRef = useRef(onClose);
+
+    useEffect(() => {
+        onCloseRef.current = onClose;
+    }, [onClose]);
 
     useEffect(() => {
         if (!open) return;
 
-        const prevOverflow = document.body.style.overflow;
         const previouslyFocused = document.activeElement as HTMLElement | null;
-        document.body.style.overflow = "hidden";
+        const releaseScrollLock = acquirePageScrollLock();
         panelRef.current?.focus();
 
         function handleKeyDown(e: KeyboardEvent) {
             if (e.key === "Escape") {
-                onClose();
+                onCloseRef.current();
                 return;
             }
             if (e.key === "Tab" && panelRef.current) {
@@ -65,11 +94,11 @@ export function SlideOverSheet({
 
         window.addEventListener("keydown", handleKeyDown);
         return () => {
-            document.body.style.overflow = prevOverflow;
+            releaseScrollLock();
             window.removeEventListener("keydown", handleKeyDown);
             previouslyFocused?.focus();
         };
-    }, [open, onClose]);
+    }, [open]);
 
     if (!open) return null;
 
@@ -92,8 +121,11 @@ export function SlideOverSheet({
                 ref={panelRef}
                 tabIndex={-1}
                 className={[
-                    "relative z-10 flex max-h-[92dvh] w-full flex-col border-t border-border bg-card pb-[env(safe-area-inset-bottom)] shadow-2xl outline-none",
-                    "rounded-t-2xl sm:h-full sm:max-h-full sm:rounded-none sm:border-l sm:border-t-0 sm:pb-0",
+                    "relative z-10 flex min-h-0 w-full flex-col border-border bg-card pb-[env(safe-area-inset-bottom)] shadow-2xl outline-none",
+                    mobileFullScreen
+                        ? "h-[100dvh] max-h-[100dvh] rounded-none border-x-0 border-t-0"
+                        : "max-h-[92dvh] rounded-t-2xl border-t",
+                    "sm:h-full sm:max-h-full sm:rounded-none sm:border-l sm:border-t-0 sm:pb-0",
                     WIDTH_CLASSES[width],
                 ].join(" ")}
             >
@@ -140,7 +172,7 @@ export function SlideOverSheet({
                 </div>
 
                 {/* Scrollable Body */}
-                <div className="flex-1 overflow-y-auto px-5 py-4">
+                <div className="min-h-0 flex-1 touch-pan-y overflow-y-auto overscroll-y-contain px-5 py-4">
                     {children}
                 </div>
 

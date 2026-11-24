@@ -12,6 +12,7 @@ import {
     FileSpreadsheet,
     FileText,
     History,
+    Package,
     Printer,
     RotateCcw,
     Save,
@@ -111,8 +112,8 @@ export function InventoryWorkspace({
 }: InventoryWorkspaceProps) {
     const router = useRouter();
     const [activeTab, setActiveTab] = useState<
-        "ATTENTION" | "STOCKTAKE" | "HISTORY"
-    >("ATTENTION");
+        "ALL_STOCK" | "ATTENTION" | "STOCKTAKE" | "HISTORY"
+    >("ALL_STOCK");
     const [search, setSearch] = useState("");
     const [categoryId, setCategoryId] = useState("");
     const [reasonFilter, setReasonFilter] =
@@ -502,7 +503,17 @@ export function InventoryWorkspace({
 
                 <section className="editorial-card space-y-3 rounded-2xl border border-border bg-card p-4">
                     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
-                        <div className="flex flex-wrap gap-1.5">
+                        <div
+                            className="flex flex-wrap gap-1.5"
+                            role="group"
+                            aria-label="Stock views"
+                        >
+                            <TabButton
+                                active={activeTab === "ALL_STOCK"}
+                                onClick={() => setActiveTab("ALL_STOCK")}
+                            >
+                                <Package className="h-3.5 w-3.5" /> All stock
+                            </TabButton>
                             <TabButton active={activeTab === "ATTENTION"} onClick={() => setActiveTab("ATTENTION")}>
                                 <AlertTriangle className="h-3.5 w-3.5" /> Needs attention
                             </TabButton>
@@ -525,10 +536,11 @@ export function InventoryWorkspace({
                             </button>
                         )}
                     </div>
-                    {activeTab === "STOCKTAKE" && (
+                    {(activeTab === "STOCKTAKE" || activeTab === "ALL_STOCK") && (
                         <p className="rounded-lg bg-secondary/60 px-3 py-2 text-xs text-muted-foreground">
-                            Count what is physically on your shelf. Saving updates
-                            your stock count; it does not record a sale or payment.
+                            {activeTab === "STOCKTAKE"
+                                ? "Count what is physically on your shelf. Saving updates your stock count; it does not record a sale or payment."
+                                : "Your stock on hand, including items already set aside for open orders."}
                         </p>
                     )}
                     <div className="flex flex-col gap-2 sm:flex-row">
@@ -598,10 +610,62 @@ export function InventoryWorkspace({
                     )}
                 </section>
 
+                {activeTab === "ALL_STOCK" && (
+                    <section className="editorial-card overflow-hidden rounded-2xl border border-border bg-card">
+                        {filteredVariants.length === 0 ? (
+                            <EmptyState>
+                                {trackedVariants.length === 0 ? (
+                                    <span className="flex flex-col items-center gap-3">
+                                        <span>
+                                            No items are tracking stock yet. Add an item and turn on stock tracking to see it here.
+                                        </span>
+                                        <Link
+                                            href="/products"
+                                            className="inline-flex min-h-10 items-center rounded-lg bg-foreground px-4 font-medium text-background hover:opacity-90"
+                                        >
+                                            Go to my items
+                                        </Link>
+                                    </span>
+                                ) : (
+                                    "No stock items match your search or category."
+                                )}
+                            </EmptyState>
+                        ) : (
+                            <VariantTable
+                                variants={filteredVariants}
+                                canViewCosts={canViewCosts}
+                                onAdjust={openAdjustment}
+                                onRestock={(variant) => {
+                                    setRestockTarget(toRestockable(variant));
+                                    setRestockOpen(true);
+                                }}
+                                onCorrectCost={(variant) => setCostTarget({
+                                    variantId: variant.variantId,
+                                    productName: variant.productName,
+                                    variantLabel: variant.variantLabel,
+                                    isDefault: variant.isDefault,
+                                    currentCostKobo: variant.costPriceKobo,
+                                })}
+                            />
+                        )}
+                    </section>
+                )}
+
                 {activeTab === "ATTENTION" && (
                     <section className="editorial-card overflow-hidden rounded-2xl border border-border bg-card">
                         {attentionVariants.length === 0 ? (
-                            <EmptyState>No tracked items need attention.</EmptyState>
+                            <EmptyState>
+                                <span className="flex flex-col items-center gap-3">
+                                    <span>No tracked items need attention right now.</span>
+                                    <button
+                                        type="button"
+                                        onClick={() => setActiveTab("ALL_STOCK")}
+                                        className="inline-flex min-h-10 items-center rounded-lg border border-border px-4 font-medium text-foreground hover:bg-secondary"
+                                    >
+                                        View all stock
+                                    </button>
+                                </span>
+                            </EmptyState>
                         ) : (
                             <VariantTable
                                 variants={attentionVariants}
@@ -933,8 +997,9 @@ function TabButton({
     return (
         <button
             type="button"
+            aria-pressed={active}
             onClick={onClick}
-            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium transition-colors ${active ? "bg-foreground text-background" : "bg-secondary text-muted-foreground hover:text-foreground"}`}
+            className={`inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium transition-colors ${active ? "bg-foreground text-background" : "bg-secondary text-muted-foreground hover:text-foreground"}`}
         >
             {children}
         </button>
@@ -970,7 +1035,78 @@ function VariantTable({
     onCorrectCost: (variant: TrackedVariantRow) => void;
 }) {
     return (
-        <div className="overflow-x-auto">
+        <>
+        <div className="space-y-3 p-3 md:hidden">
+            {variants.map((variant) => (
+                <article
+                    key={variant.variantId}
+                    className="rounded-xl border border-border bg-card p-3"
+                >
+                    <div className="flex items-start justify-between gap-3">
+                        <ItemLink variant={variant} />
+                        <span className="money shrink-0 text-sm font-semibold text-foreground">
+                            {variant.stockQuantity} {variant.productUnit || "in stock"}
+                        </span>
+                    </div>
+                    <div className="mt-3">
+                        <StockHealthBar
+                            availableQuantity={variant.availableQuantity}
+                            reservedQuantity={variant.reservedQuantity}
+                            lowStockThreshold={variant.lowStockThreshold}
+                            unit={variant.productUnit}
+                            trackStock
+                            compact
+                        />
+                    </div>
+                    <div className="mt-3 grid grid-cols-2 gap-3 text-xs">
+                        <div>
+                            <p className="text-muted-foreground">Selling price</p>
+                            <p className="money mt-0.5 font-medium text-foreground">
+                                {formatNairaCompact(variant.sellingPriceKobo)}
+                            </p>
+                        </div>
+                        {canViewCosts && (
+                            <div>
+                                <p className="text-muted-foreground">Average cost</p>
+                                <p className="money mt-0.5 font-medium text-foreground">
+                                    {variant.costPriceKobo === null
+                                        ? "Not set"
+                                        : formatNairaCompact(variant.costPriceKobo)}
+                                </p>
+                            </div>
+                        )}
+                    </div>
+                    <div className="mt-3 flex gap-2">
+                        <button
+                            type="button"
+                            onClick={() => onAdjust(variant)}
+                            className="min-h-10 flex-1 cursor-pointer rounded-lg border border-border px-3 text-xs font-medium"
+                        >
+                            Fix count
+                        </button>
+                        {canViewCosts && (
+                            <button
+                                type="button"
+                                onClick={() => onRestock(variant)}
+                                className="min-h-10 flex-1 cursor-pointer rounded-lg bg-foreground px-3 text-xs font-medium text-background"
+                            >
+                                Add stock
+                            </button>
+                        )}
+                        {canViewCosts && variant.costPriceKobo === null && (
+                            <button
+                                type="button"
+                                onClick={() => onCorrectCost(variant)}
+                                className="min-h-10 flex-1 cursor-pointer rounded-lg border border-border px-3 text-xs font-medium"
+                            >
+                                Add cost
+                            </button>
+                        )}
+                    </div>
+                </article>
+            ))}
+        </div>
+        <div className="hidden overflow-x-auto md:block">
             <table className="w-full min-w-[760px] text-left text-xs">
                 <thead className="bg-muted/40 text-muted-foreground">
                     <tr>
@@ -1014,6 +1150,7 @@ function VariantTable({
                 </tbody>
             </table>
         </div>
+        </>
     );
 }
 

@@ -42,6 +42,12 @@ export const inventoryMovementReasonEnum = pgEnum("inventory_movement_reason", [
 ]);
 
 // Domain 3: Sales & Fulfillment
+export const orderStockStateEnum = pgEnum('order_stock_state', [
+    'NONE',
+    'RESERVED',
+    'DEDUCTED',
+]);
+
 export const discountTypeEnum = pgEnum('discount_type', [
     'PERCENTAGE',
     'FIXED_AMOUNT',
@@ -143,6 +149,7 @@ export const taggableEntityTypeEnum = pgEnum('taggable_entity_type', [
 
 export const auditEntityTypeEnum = pgEnum('audit_entity_type', [
     'ORDER',
+    'CUSTOMER',
     'PRODUCT',
     'VARIANT',
     'LEDGER_ENTRY',

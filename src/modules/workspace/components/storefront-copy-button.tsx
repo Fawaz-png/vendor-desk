@@ -3,13 +3,21 @@
 import { useState } from "react";
 import { Check, Copy } from "lucide-react";
 import { toast } from "sonner";
+import { markStorefrontShared } from "../lib/getting-started-progress";
 
-export function StorefrontCopyButton({ url }: { url: string }) {
+export function StorefrontCopyButton({
+    url,
+    workspaceId,
+}: {
+    url: string;
+    workspaceId: string;
+}) {
     const [copied, setCopied] = useState(false);
 
     async function handleCopy() {
         try {
             await navigator.clipboard.writeText(url);
+            markStorefrontShared(workspaceId);
             setCopied(true);
             toast.success("Storefront link copied");
             setTimeout(() => setCopied(false), 2000);

@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import {
     Boxes,
     ChevronDown,
+    ExternalLink,
     Home,
     LayoutDashboard,
     LogOut,
@@ -14,6 +15,8 @@ import {
     Package,
     Plus,
     Settings,
+    ShoppingBag,
+    Users,
 } from "lucide-react";
 import { signOut } from "@/shared/auth/auth-client";
 import { clearActiveVendorCookieAction } from "@/shared/auth/actions";
@@ -47,6 +50,8 @@ const NAV_GROUPS: Array<{ title: string; items: NavItem[] }> = [
     {
         title: "Sell and manage",
         items: [
+            { label: "Orders", href: "/orders", icon: ShoppingBag },
+            { label: "Customers", href: "/customers", icon: Users },
             { label: "My items", href: "/products", icon: Package },
             { label: "Stock", href: "/inventory", icon: Boxes },
         ],
@@ -158,7 +163,7 @@ export function DashboardShell({
 
     return (
         <div
-            className="min-h-screen overflow-x-clip bg-background"
+            className="min-h-dvh overflow-x-clip bg-background"
             onTouchStart={(event) => {
                 const touch = event.touches[0];
                 if (touch) touchStart.current = { x: touch.clientX, y: touch.clientY };
@@ -183,9 +188,21 @@ export function DashboardShell({
                         <p className="truncate text-sm font-semibold tracking-tight text-foreground">
                             {vendor.businessName}
                         </p>
-                        <p className="truncate font-mono text-[11px] text-muted-foreground">
-                            /{vendor.slug}
-                        </p>
+                        <div className="min-w-0 flex-1">
+                            <p className="truncate text-sm font-semibold tracking-tight text-foreground">
+                                {vendor.businessName}
+                            </p>
+                            <a
+                                href={`/${vendor.slug}`}
+                                target="_blank"
+                                rel="noreferrer"
+                                title="Open live storefront"
+                                className="inline-flex max-w-full items-center gap-1 truncate font-mono text-[11px] text-muted-foreground transition-colors hover:text-foreground hover:underline"
+                            >
+                                <span className="truncate">/{vendor.slug}</span>
+                                <ExternalLink className="h-2.5 w-2.5 shrink-0" />
+                            </a>
+                        </div>
                     </div>
                 </div>
 
@@ -202,7 +219,7 @@ export function DashboardShell({
             </aside>
 
             {/* Main Column */}
-            <div className="flex min-h-screen min-w-0 flex-col lg:pl-60">
+            <div className="flex min-h-dvh min-w-0 flex-col lg:pl-60">
                 {/* Top Bar */}
                 <header className="no-print sticky top-0 z-20 flex h-14 items-center justify-between border-b border-border bg-background/90 px-4 backdrop-blur-md sm:h-16 sm:px-8">
                     <div className="flex items-center gap-2.5">
@@ -284,21 +301,21 @@ export function DashboardShell({
                     </Link>
 
                     <Link
-                        href="/products"
+                        href="/orders"
                         className={cn(
                             "flex flex-col items-center justify-center gap-1 py-1 text-[11px] font-medium",
-                            isRouteActive("/products")
+                            isRouteActive("/orders")
                                 ? "text-foreground"
                                 : "text-muted-foreground",
                         )}
                     >
-                        <Package
+                        <ShoppingBag
                             className={cn(
                                 "h-5 w-5",
-                                isRouteActive("/products") && "text-accent-foreground",
+                                isRouteActive("/orders") && "text-accent-foreground",
                             )}
                         />
-                        <span>My items</span>
+                        <span>Orders</span>
                     </Link>
 
                     {/* Center Quick-Add Button */}
@@ -314,21 +331,21 @@ export function DashboardShell({
                     </div>
 
                     <Link
-                        href="/inventory"
+                        href="/products"
                         className={cn(
                             "flex flex-col items-center justify-center gap-1 py-1 text-[11px] font-medium",
-                            isRouteActive("/inventory")
+                            isRouteActive("/products")
                                 ? "text-foreground"
                                 : "text-muted-foreground",
                         )}
                     >
-                        <Boxes
+                        <Package
                             className={cn(
                                 "h-5 w-5",
-                                isRouteActive("/inventory") && "text-accent-foreground",
+                                isRouteActive("/products") && "text-accent-foreground",
                             )}
                         />
-                        <span>Stock</span>
+                        <span>My items</span>
                     </Link>
 
                     <button
@@ -386,6 +403,24 @@ export function DashboardShell({
                         </SheetTitle>
                     </SheetHeader>
                     <div className="grid gap-2.5">
+                        <Link
+                            href="/orders?new=1"
+                            onClick={() => setQuickAddOpen(false)}
+                            className="flex items-center gap-3.5 rounded-xl border border-border bg-card p-3.5 active:bg-muted"
+                        >
+                            <span className="flex h-10 w-10 items-center justify-center rounded-full bg-foreground text-background">
+                                <ShoppingBag className="h-4 w-4" />
+                            </span>
+                            <div>
+                                <p className="text-sm font-medium text-foreground">
+                                    New order
+                                </p>
+                                <p className="text-xs text-muted-foreground">
+                                    Paste a WhatsApp chat or log a sale in seconds
+                                </p>
+                            </div>
+                        </Link>
+
                         <Link
                             href="/inventory"
                             onClick={() => setQuickAddOpen(false)}

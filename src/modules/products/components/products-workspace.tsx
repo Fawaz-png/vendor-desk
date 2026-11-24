@@ -13,6 +13,7 @@ import {
     AlertTriangle,
     ArrowUpRight,
     Check,
+    ChevronDown,
     Copy,
     CopyPlus,
     Download,
@@ -170,6 +171,7 @@ export function ProductsWorkspace({
 
     const [filters, setFilters] = useState<ActiveFilters>(initialFilters);
     const [hideValues, setHideValues] = useState(false);
+    const [showMobileSummary, setShowMobileSummary] = useState(false);
     const [viewMode, setViewMode] = useState<"table" | "grid">("table");
     const [selectedIds, setSelectedIds] = useState<string[]>([]);
     const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -577,6 +579,21 @@ export function ProductsWorkspace({
                     </div>
                 </div>
 
+                <button
+                    type="button"
+                    aria-expanded={showMobileSummary}
+                    onClick={() => setShowMobileSummary((visible) => !visible)}
+                    className="inline-flex min-h-11 w-full items-center justify-between rounded-xl border border-border bg-card px-4 text-left text-sm font-medium text-foreground md:hidden"
+                >
+                    {showMobileSummary ? "Hide stock summary" : "Show stock summary"}
+                    <ChevronDown
+                        className={`h-4 w-4 transition-transform ${
+                            showMobileSummary ? "rotate-180" : ""
+                        }`}
+                    />
+                </button>
+
+                <div className={showMobileSummary ? "block" : "hidden md:block"}>
                 {/* Catalog Metrics Strip: Bold Value Anchor + Operational Counters */}
                 {canViewCosts ? (
                     <div className="grid gap-3 lg:grid-cols-12">
@@ -846,6 +863,7 @@ export function ProductsWorkspace({
                         </button>
                     </div>
                 )}
+                </div>
 
                 {/* Actionable Low-Margin Callout (Privileged Roles Only) */}
                 {canViewCosts && catalogInsights.lowMarginProductsCount > 0 && (

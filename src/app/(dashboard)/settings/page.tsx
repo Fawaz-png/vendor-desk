@@ -31,7 +31,7 @@ export default async function SettingsPage() {
         {
             title: "Business details",
             description: `${vendor.businessCategory || "Business"} · ${vendor.businessName}`,
-            meta: vendor.businessCategory || "Profile",
+            meta: "From workspace setup",
             icon: Building2,
             iconBg: "bg-accent text-accent-foreground",
         },
@@ -47,7 +47,7 @@ export default async function SettingsPage() {
         },
         {
             title: "Sales channels",
-            description: "Channels selected during workspace setup.",
+            description: `${overview.salesChannelsCount} selected during workspace setup.`,
             meta: `${overview.salesChannelsCount} active`,
             icon: Store,
             iconBg: "bg-amber-50 text-amber-700",
@@ -55,7 +55,7 @@ export default async function SettingsPage() {
         {
             title: "Delivery areas",
             description: "Delivery area settings are not available yet.",
-            meta: "Not set up",
+            meta: "Not available yet",
             icon: Truck,
             iconBg: "bg-sky-50 text-sky-700",
         },
@@ -82,19 +82,23 @@ export default async function SettingsPage() {
                     Settings
                 </h1>
                 <p className="mt-1 text-sm text-muted-foreground">
-                    Review your workspace details and storefront link.
+                    Review workspace information and share your storefront link.
                 </p>
             </div>
 
-            <div className="grid gap-6 lg:grid-cols-12">
+            <div className="grid min-w-0 grid-cols-1 gap-6 lg:grid-cols-12">
                 {/* Left: 2-Column Settings Hub Grid */}
-                <div className="grid gap-3.5 sm:grid-cols-2 lg:col-span-8">
+                <div className="grid min-w-0 grid-cols-1 gap-3.5 sm:grid-cols-2 lg:col-span-8">
+                    <p className="min-w-0 rounded-xl border border-border bg-secondary/50 px-4 py-3 text-xs leading-relaxed text-muted-foreground sm:col-span-2">
+                        This page currently summarizes your workspace. Editing
+                        these details isn’t available on this page yet.
+                    </p>
                     {sections.map((item) => {
                         const Icon = item.icon;
                         return (
                             <section
                                 key={item.title}
-                                className="editorial-card flex flex-col justify-between rounded-2xl border border-border bg-card p-5"
+                                className="editorial-card min-w-0 rounded-2xl border border-border bg-card p-4 sm:p-5"
                             >
                                 <div>
                                     <div className="flex items-center justify-between">
@@ -103,7 +107,7 @@ export default async function SettingsPage() {
                                         >
                                             <Icon className="h-4 w-4" />
                                         </span>
-                                        <span className="rounded-full bg-secondary px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground">
+                                        <span className="max-w-[65%] rounded-full bg-secondary px-2.5 py-0.5 text-right text-[11px] font-medium text-muted-foreground">
                                             {item.meta}
                                         </span>
                                     </div>
@@ -111,7 +115,7 @@ export default async function SettingsPage() {
                                     <h2 className="mt-4 text-sm font-semibold text-foreground">
                                         {item.title}
                                     </h2>
-                                    <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                                    <p className="mt-1 break-words text-xs leading-relaxed text-muted-foreground">
                                         {item.description}
                                     </p>
                                 </div>
@@ -122,8 +126,8 @@ export default async function SettingsPage() {
                 </div>
 
                 {/* Right: Store Link & Defaults */}
-                <aside className="space-y-4 lg:col-span-4">
-                    <div className="editorial-card rounded-2xl border border-border bg-card p-5">
+                <aside className="min-w-0 space-y-4 lg:col-span-4">
+                    <div className="editorial-card min-w-0 rounded-2xl border border-border bg-card p-4 sm:p-5">
                         <div className="flex items-center justify-between">
                             <p className="text-sm font-semibold text-foreground">
                                 Storefront link
@@ -142,15 +146,18 @@ export default async function SettingsPage() {
                             Share this in your bio or DMs so customers can place orders
                             directly.
                         </p>
-                        <div className="mt-3.5 flex items-center justify-between gap-2 rounded-xl border border-border bg-muted/60 py-1.5 pl-3 pr-1.5">
-                            <span className="truncate font-mono text-xs text-foreground">
+                        <div className="mt-3.5 flex min-w-0 items-center justify-between gap-2 rounded-xl border border-border bg-muted/60 py-1.5 pl-3 pr-1.5">
+                            <span className="min-w-0 flex-1 truncate font-mono text-xs text-foreground">
                                 {displayUrl}
                             </span>
-                            <StorefrontCopyButton url={storefrontUrl} />
+                            <StorefrontCopyButton
+                                url={storefrontUrl}
+                                workspaceId={vendor.id}
+                            />
                         </div>
                     </div>
 
-                    <div className="editorial-card rounded-2xl border border-border bg-card p-5">
+                    <div className="editorial-card min-w-0 rounded-2xl border border-border bg-card p-4 sm:p-5">
                         <p className="text-sm font-semibold text-foreground">
                             Workspace defaults
                         </p>

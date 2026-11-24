@@ -480,7 +480,183 @@ export function ProductDetailWorkspace({
                     </button>
                 </div>
 
-                <div className="overflow-x-auto">
+                <div className="space-y-3 p-3 sm:hidden">
+                    {product.variants.map((variant) => (
+                        <article
+                            key={variant.id}
+                            className={`rounded-xl border border-border bg-card p-3 ${
+                                variant.isActive ? "" : "bg-muted/30 opacity-75"
+                            }`}
+                        >
+                            <div className="flex items-start justify-between gap-3">
+                                <div className="min-w-0">
+                                    <div className="flex flex-wrap items-center gap-2">
+                                        <h3 className="text-sm font-semibold text-foreground">
+                                            {product.isSimpleProduct
+                                                ? product.name
+                                                : variant.label}
+                                        </h3>
+                                        {!variant.isActive && (
+                                            <span className="rounded-full bg-secondary px-2 py-0.5 text-[10px] font-semibold uppercase text-muted-foreground">
+                                                Inactive
+                                            </span>
+                                        )}
+                                    </div>
+                                    {variant.sku && (
+                                        <p className="mt-0.5 font-mono text-[11px] text-muted-foreground">
+                                            {variant.sku}
+                                        </p>
+                                    )}
+                                </div>
+                                <DropdownMenu>
+                                    <DropdownMenuTrigger
+                                        aria-label={`Actions for ${variant.label}`}
+                                        className="inline-flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-border text-muted-foreground hover:bg-secondary hover:text-foreground"
+                                    >
+                                        <MoreHorizontal className="h-4 w-4" />
+                                    </DropdownMenuTrigger>
+                                    <DropdownMenuContent
+                                        align="end"
+                                        className="w-48 rounded-xl border border-border p-1.5"
+                                    >
+                                        <DropdownMenuItem
+                                            onClick={() => openEditVariant(variant)}
+                                            className="cursor-pointer rounded-lg"
+                                        >
+                                            <Pencil className="mr-2 h-3.5 w-3.5" />
+                                            Edit option
+                                        </DropdownMenuItem>
+                                        {variant.trackStock && (
+                                            <DropdownMenuItem
+                                                onClick={() => openAdjustForVariant(variant)}
+                                                className="cursor-pointer rounded-lg"
+                                            >
+                                                <SlidersHorizontal className="mr-2 h-3.5 w-3.5" />
+                                                Fix shelf count
+                                            </DropdownMenuItem>
+                                        )}
+                                        {canViewCosts && (
+                                            <DropdownMenuItem
+                                                onClick={() =>
+                                                    setCostTarget({
+                                                        variantId: variant.id,
+                                                        productName: product.name,
+                                                        variantLabel: variant.label,
+                                                        isDefault: variant.isDefault,
+                                                        currentCostKobo: variant.costPriceKobo,
+                                                    })
+                                                }
+                                                className="cursor-pointer rounded-lg"
+                                            >
+                                                <DollarSign className="mr-2 h-3.5 w-3.5" />
+                                                Update purchase price
+                                            </DropdownMenuItem>
+                                        )}
+                                    </DropdownMenuContent>
+                                </DropdownMenu>
+                            </div>
+
+                            {variant.priceTiers.length > 0 && (
+                                <div className="mt-2 flex flex-wrap gap-1">
+                                    {variant.priceTiers.map((tier) => (
+                                        <span
+                                            key={tier.id}
+                                            className="money rounded-md bg-accent px-1.5 py-0.5 text-[10px] font-medium text-accent-foreground"
+                                        >
+                                            {tier.minQty}+ @{" "}
+                                            {formatNairaCompact(tier.unitPriceKobo)}
+                                            {tier.label ? ` (${tier.label})` : ""}
+                                        </span>
+                                    ))}
+                                </div>
+                            )}
+
+                            <div className="mt-3 grid grid-cols-2 gap-3">
+                                <div>
+                                    <p className="text-[11px] text-muted-foreground">
+                                        Selling price
+                                    </p>
+                                    <p className="money mt-0.5 text-sm font-semibold text-foreground">
+                                        {formatNairaCompact(variant.sellingPriceKobo)}
+                                    </p>
+                                    {variant.compareAtPriceKobo !== null &&
+                                        variant.compareAtPriceKobo > variant.sellingPriceKobo && (
+                                            <p className="money text-[11px] text-muted-foreground line-through">
+                                                {formatNairaCompact(variant.compareAtPriceKobo)}
+                                            </p>
+                                        )}
+                                </div>
+                                <div>
+                                    <p className="mb-1 text-[11px] text-muted-foreground">
+                                        Shelf stock
+                                    </p>
+                                    <StockHealthBar
+                                        compact
+                                        trackStock={variant.trackStock}
+                                        availableQuantity={variant.availableQuantity}
+                                        reservedQuantity={variant.reservedQuantity}
+                                        lowStockThreshold={variant.lowStockThreshold}
+                                        unit={product.unit}
+                                    />
+                                </div>
+                            </div>
+
+                            {canViewCosts && (
+                                <div className="mt-3 border-t border-border pt-3">
+                                    {variant.costPriceKobo === null ? (
+                                        <button
+                                            type="button"
+                                            onClick={() =>
+                                                setCostTarget({
+                                                    variantId: variant.id,
+                                                    productName: product.name,
+                                                    variantLabel: variant.label,
+                                                    isDefault: variant.isDefault,
+                                                    currentCostKobo: null,
+                                                })
+                                            }
+                                            className="inline-flex min-h-10 items-center gap-1 rounded-full bg-amber-50 px-3 text-xs font-medium text-amber-800"
+                                        >
+                                            <AlertTriangle className="h-3.5 w-3.5" />
+                                            Add purchase price
+                                        </button>
+                                    ) : (
+                                        <div className="flex items-baseline justify-between gap-2 text-xs">
+                                            <span className="text-muted-foreground">
+                                                Cost {formatNairaCompact(variant.costPriceKobo)}
+                                            </span>
+                                            {variant.marginPercent !== null && (
+                                                <span
+                                                    className={`money font-semibold ${
+                                                        variant.marginPercent < 0
+                                                            ? "text-destructive"
+                                                            : variant.marginPercent < 20
+                                                              ? "text-warning"
+                                                              : "text-success"
+                                                    }`}
+                                                >
+                                                    {variant.marginPercent}% left after item cost
+                                                </span>
+                                            )}
+                                        </div>
+                                    )}
+                                </div>
+                            )}
+
+                            {canViewCosts && variant.trackStock && (
+                                <button
+                                    type="button"
+                                    onClick={() => openRestockForVariant(variant)}
+                                    className="mt-3 min-h-10 w-full cursor-pointer rounded-lg bg-foreground px-3 text-xs font-medium text-background hover:opacity-90"
+                                >
+                                    Add stock
+                                </button>
+                            )}
+                        </article>
+                    ))}
+                </div>
+
+                <div className="hidden overflow-x-auto sm:block">
                     <table className="w-full min-w-[680px] border-collapse text-left">
                         <thead>
                             <tr className="border-b border-border bg-muted/40 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">

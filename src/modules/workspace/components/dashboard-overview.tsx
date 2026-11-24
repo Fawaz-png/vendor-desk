@@ -26,6 +26,8 @@ import {
     DropdownMenuItem,
     DropdownMenuTrigger,
 } from "@/shared/components/ui/dropdown-menu";
+import { GettingStartedGuide } from "./getting-started-guide";
+import { markStorefrontShared } from "../lib/getting-started-progress";
 
 export type OverviewAccount = {
     id: string;
@@ -47,11 +49,13 @@ export type OverviewOrder = {
 };
 
 type DashboardOverviewProps = {
+    workspaceId: string;
     firstName: string;
     businessName: string;
     storefrontUrl: string;
     accounts: OverviewAccount[];
     canViewFinancials: boolean;
+    canCreateOrders: boolean;
     totalBalanceKobo: number;
     monthlyMoneyInKobo: number;
     monthlyMoneyOutKobo: number;
@@ -69,11 +73,13 @@ type DashboardOverviewProps = {
 };
 
 export function DashboardOverview({
+    workspaceId,
     firstName,
     businessName,
     storefrontUrl,
     accounts,
     canViewFinancials,
+    canCreateOrders,
     totalBalanceKobo,
     monthlyMoneyInKobo,
     monthlyMoneyOutKobo,
@@ -119,21 +125,24 @@ export function DashboardOverview({
                         : "Paid";
     }
 
-    async function handleCopyStorefront() {
+    async function handleCopyStorefront(): Promise<boolean> {
         try {
             await navigator.clipboard.writeText(storefrontUrl);
+            markStorefrontShared(workspaceId);
             setCopiedLink(true);
             toast.success("Storefront link copied");
             setTimeout(() => setCopiedLink(false), 2000);
+            return true;
         } catch {
             toast.error("Could not copy link");
+            return false;
         }
     }
 
     return (
         <div className="space-y-6">
             {/* Compact Header */}
-            <div className="flex items-end justify-between gap-4">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
                 <div>
                     <h1 className="text-xl font-semibold tracking-tight text-foreground sm:text-2xl">
                         {businessName}
@@ -143,7 +152,7 @@ export function DashboardOverview({
                     </p>
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex items-center justify-between gap-2 sm:justify-end">
                     <DropdownMenu>
                         <DropdownMenuTrigger
                             aria-label={
@@ -208,13 +217,15 @@ export function DashboardOverview({
                             )}
                         </DropdownMenuContent>
                     </DropdownMenu>
-                    <Link
-                        href="/products"
-                        className="hidden h-9 items-center gap-1.5 rounded-lg bg-foreground px-3.5 text-xs font-medium text-background transition-opacity hover:opacity-90 sm:inline-flex"
-                    >
-                        <Package className="h-3.5 w-3.5" />
-                        See my items
-                    </Link>
+                    {canCreateOrders && (
+                        <Link
+                            href="/orders?new=1"
+                            className="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-foreground px-4 text-xs font-semibold text-background transition-opacity hover:opacity-90 sm:text-sm"
+                        >
+                            <ShoppingBag className="h-4 w-4" />
+                            New order
+                        </Link>
+                    )}
                 </div>
             </div>
 
@@ -443,19 +454,55 @@ export function DashboardOverview({
                 </section>
             </div>
 
+            <GettingStartedGuide
+                workspaceId={workspaceId}
+                productsCount={productsCount}
+                ordersCount={ordersCount}
+                canCreateOrders={canCreateOrders}
+                onCopyStorefront={handleCopyStorefront}
+            />
+
             {/* Recent orders from the saved sales records. */}
             <section className="editorial-card rounded-2xl border border-border bg-card p-5 sm:p-6">
-                <h2 className="text-sm font-semibold text-foreground">
-                    Recent orders
-                </h2>
+                <div className="flex items-center justify-between gap-3">
+                    <h2 className="text-sm font-semibold text-foreground">
+                        Recent orders
+                    </h2>
+                    {recentOrders.length > 0 && (
+                        <Link
+                            href="/orders"
+                            className="inline-flex min-h-10 items-center gap-1 text-xs font-medium text-foreground hover:underline"
+                        >
+                            View all <ArrowUpRight className="h-3.5 w-3.5" />
+                        </Link>
+                    )}
+                </div>
                 {!canViewFinancials ? (
-                    <p className="mt-3 text-sm text-muted-foreground">
-                        Order details are only available to workspace owners and accountants.
-                    </p>
+                    <div className="mt-3">
+                        <p className="text-sm text-muted-foreground">
+                            Order details are only available to workspace owners and accountants.
+                        </p>
+                        <Link
+                            href={canCreateOrders ? "/orders?new=1" : "/orders"}
+                            className="mt-3 inline-flex min-h-11 items-center gap-2 rounded-lg bg-foreground px-4 text-sm font-medium text-background hover:opacity-90"
+                        >
+                            <ShoppingBag className="h-4 w-4" />
+                            {canCreateOrders ? "Create an order" : "View orders"}
+                        </Link>
+                    </div>
                 ) : recentOrders.length === 0 ? (
-                    <p className="mt-3 rounded-xl border border-dashed border-border bg-background/60 px-5 py-8 text-center text-sm text-muted-foreground">
-                        No orders have been recorded yet.
-                    </p>
+                    <div>
+                        <p className="mt-3 rounded-xl border border-dashed border-border bg-background/60 px-5 py-8 text-center text-sm text-muted-foreground">
+                            No orders have been recorded yet.
+                        </p>
+                        <Link
+                            href={canCreateOrders ? "/orders?new=1" : "/orders"}
+                            className="mt-3 inline-flex min-h-11 items-center gap-2 rounded-lg bg-foreground px-4 text-sm font-medium text-background hover:opacity-90"
+                        >
+                            <ShoppingBag className="h-4 w-4" />
+                            {canCreateOrders ? "Create your first order" : "View orders"}
+                        </Link>
+                    </div>
                 ) : (
                     <div className="mt-4 divide-y divide-border">
                         {recentOrders.map((order) => (
