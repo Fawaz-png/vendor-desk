@@ -28,8 +28,12 @@ function acquirePageScrollLock(): () => void {
     const lock = Symbol("slide-over-scroll-lock");
 
     if (activeScrollLocks.size === 0) {
-        previousBodyOverflow = document.body.style.overflow;
-        previousDocumentOverflow = document.documentElement.style.overflow;
+        const currentBodyOverflow = document.body.style.overflow;
+        const currentDocumentOverflow = document.documentElement.style.overflow;
+        previousBodyOverflow =
+            currentBodyOverflow === "hidden" ? "" : currentBodyOverflow;
+        previousDocumentOverflow =
+            currentDocumentOverflow === "hidden" ? "" : currentDocumentOverflow;
         document.body.style.overflow = "hidden";
         document.documentElement.style.overflow = "hidden";
     }
@@ -147,27 +151,27 @@ export function SlideOverSheet({
                         }}
                     />
                     <div className="flex items-start justify-between gap-4">
-                    <div className="min-w-0">
-                        <h2
-                            id={titleId}
-                            className="truncate text-base font-semibold text-foreground"
+                        <div className="min-w-0">
+                            <h2
+                                id={titleId}
+                                className="truncate text-base font-semibold text-foreground"
+                            >
+                                {title}
+                            </h2>
+                            {subtitle && (
+                                <p className="mt-0.5 text-xs text-muted-foreground">
+                                    {subtitle}
+                                </p>
+                            )}
+                        </div>
+                        <button
+                            type="button"
+                            onClick={onClose}
+                            aria-label="Close panel"
+                            className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
                         >
-                            {title}
-                        </h2>
-                        {subtitle && (
-                            <p className="mt-0.5 text-xs text-muted-foreground">
-                                {subtitle}
-                            </p>
-                        )}
-                    </div>
-                    <button
-                        type="button"
-                        onClick={onClose}
-                        aria-label="Close panel"
-                        className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
-                    >
-                        <X className="h-5 w-5" />
-                    </button>
+                            <X className="h-5 w-5" />
+                        </button>
                     </div>
                 </div>
 
