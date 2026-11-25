@@ -5,6 +5,7 @@ import {
   Geist_Mono,
 } from "next/font/google";
 import { Toaster } from "sonner";
+import { Analytics } from "@vercel/analytics/next";
 import "./globals.css";
 
 const bricolage = Bricolage_Grotesque({
@@ -55,6 +56,7 @@ export default function RootLayout({
             className: "font-sans rounded-2xl border-2 border-zinc-900/10",
           }}
         />
+        <Analytics />
       </body>
     </html>
   );
