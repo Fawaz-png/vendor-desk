@@ -232,10 +232,19 @@ export function OrdersWorkspace({
     const canMutate = role === "OWNER" || role === "STAFF";
     const canViewFinancials = role === "OWNER" || role === "ACCOUNTANT";
 
-    const [activeTab, setActiveTab] = useState<"orders" | "insights">("orders");
     const [newOrderOpen, setNewOrderOpen] = useState(
         searchParams.get("new") === "1",
     );
+
+    const [activeTab, setActiveTab] = useState<"orders" | "insights">(
+        searchParams.get("tab") === "insights" && canViewFinancials
+            ? "insights"
+            : "orders",
+    );
+    const [customRangeOpen, setCustomRangeOpen] = useState(
+        activeFilters.range === "custom",
+    );
+
     const [dispatchTarget, setDispatchTarget] =
         useState<DispatchOrderTarget | null>(null);
     const [paymentTarget, setPaymentTarget] =
@@ -254,11 +263,39 @@ export function OrdersWorkspace({
     const [currentTime, setCurrentTime] = useState(0);
 
     // Clear stale selections when list refreshes
+    const selectableOrderIds = useMemo(
+        () =>
+            listData.orders
+                .filter(
+                    (o) =>
+                        o.fulfillmentStatus === "UNFULFILLED" ||
+                        o.fulfillmentStatus === "DISPATCHED",
+                )
+                .map((o) => o.id),
+        [listData.orders],
+    );
+
     useEffect(() => {
-        const visibleSet = new Set(listData.orders.map((o) => o.id));
+        const selectableSet = new Set(selectableOrderIds);
         // eslint-disable-next-line react-hooks/set-state-in-effect
-        setSelectedIds((prev) => prev.filter((id) => visibleSet.has(id)));
-    }, [listData.orders]);
+        setSelectedIds((prev) => prev.filter((id) => selectableSet.has(id)));
+    }, [selectableOrderIds]);
+
+    function toggleSelectAll() {
+        if (
+            selectableOrderIds.length > 0 &&
+            selectedIds.length === selectableOrderIds.length
+        ) {
+            setSelectedIds([]);
+        } else {
+            setSelectedIds(selectableOrderIds);
+        }
+    }
+
+    const allSelected =
+        selectableOrderIds.length > 0 &&
+        selectedIds.length === selectableOrderIds.length;
+
 
     useEffect(() => {
         const updateTime = () => setCurrentTime(Date.now());
@@ -315,14 +352,6 @@ export function OrdersWorkspace({
         );
     }
 
-    function toggleSelectAll() {
-        if (selectedIds.length === listData.orders.length) {
-            setSelectedIds([]);
-        } else {
-            setSelectedIds(listData.orders.map((o) => o.id));
-        }
-    }
-
     async function handleQuickDeliver(orderId: string, orderCode: string) {
         const res = await updateFulfillmentStatusAction({
             orderId,
@@ -369,9 +398,6 @@ export function OrdersWorkspace({
         setBatchRiderEta("");
         router.refresh();
     }
-
-    const allSelected =
-        listData.orders.length > 0 && selectedIds.length === listData.orders.length;
 
     const isTrulyEmpty =
         listData.summary.totalOrders === 0 &&
@@ -709,6 +735,7 @@ export function OrdersWorkspace({
                             key={preset}
                             type="button"
                             onClick={() => {
+                                setCustomRangeOpen(false);
                                 updateQueryParams({
                                     range: preset === "30d" ? null : preset,
                                     from: null,
@@ -717,7 +744,7 @@ export function OrdersWorkspace({
                             }}
                             className={cn(
                                 "rounded-lg px-2.5 py-1 text-xs font-medium transition-colors",
-                                activeFilters.range === preset
+                                !customRangeOpen && activeFilters.range === preset
                                     ? "bg-foreground text-background"
                                     : "bg-secondary/70 text-muted-foreground hover:text-foreground",
                             )}
@@ -727,16 +754,10 @@ export function OrdersWorkspace({
                     ))}
                     <button
                         type="button"
-                        onClick={() =>
-                            updateQueryParams({
-                                range: "custom",
-                                from: activeFilters.from || null,
-                                to: activeFilters.to || null,
-                            })
-                        }
+                        onClick={() => setCustomRangeOpen((prev) => !prev)}
                         className={cn(
                             "rounded-lg px-2.5 py-1 text-xs font-medium transition-colors",
-                            activeFilters.range === "custom"
+                            customRangeOpen || activeFilters.range === "custom"
                                 ? "bg-foreground text-background"
                                 : "bg-secondary/70 text-muted-foreground hover:text-foreground",
                         )}
@@ -745,6 +766,26 @@ export function OrdersWorkspace({
                     </button>
                 </div>
             </div>
+
+
+            {(customRangeOpen || activeFilters.range === "custom") && (
+                <CustomDateRangeFilter
+                    key={`${activeFilters.from}-${activeFilters.to}`}
+                    from={activeFilters.from}
+                    to={activeFilters.to}
+                    onApply={(from, to) => {
+                        if (!from && !to) {
+                            toast.error("Pick at least a start or end date.");
+                            return;
+                        }
+                        updateQueryParams({
+                            range: "custom",
+                            from: from || null,
+                            to: to || null,
+                        });
+                    }}
+                />
+            )}
 
             {/* Main Tab Body */}
             {activeTab === "insights" && insights ? (
@@ -793,6 +834,7 @@ export function OrdersWorkspace({
             ) : (
                 <div className="space-y-4">
                     {/* Search, filters and sorting */}
+                    {/* Search, Sort & Clear */}
                     <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
                         <OrdersSearchForm
                             key={activeFilters.search}
@@ -802,82 +844,39 @@ export function OrdersWorkspace({
                             }
                         />
 
-                        <select
-                            value={activeFilters.sort}
-                            onChange={(e) =>
-                                updateQueryParams({
-                                    sort: e.target.value === "newest" ? null : e.target.value,
-                                })
-                            }
-                            aria-label="Sort orders"
-                            className="min-h-11 w-full rounded-lg border border-input bg-card px-3 py-2 text-sm font-medium text-foreground sm:w-auto"
-                        >
-                            {(Object.keys(SORT_LABELS) as OrderSortOption[]).map((key) => (
-                                <option key={key} value={key}>
-                                    {SORT_LABELS[key]}
-                                </option>
-                            ))}
-                        </select>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
-                        <select
-                            value={activeFilters.fulfillment}
-                            onChange={(e) =>
-                                updateQueryParams({
-                                    fulfillment: e.target.value,
-                                })
-                            }
-                            aria-label="Filter by fulfillment status"
-                            className="min-h-11 min-w-0 rounded-lg border border-input bg-card px-3 py-2 text-sm text-foreground sm:w-auto"
-                        >
-                            <option value="ALL">All fulfillment</option>
-                            <option value="UNFULFILLED">To pack</option>
-                            <option value="DISPATCHED">With rider</option>
-                            <option value="COMPLETED">Delivered</option>
-                            <option value="CANCELLED">Cancelled</option>
-                        </select>
-                        <select
-                            value={activeFilters.payment}
-                            onChange={(e) =>
-                                updateQueryParams({ payment: e.target.value })
-                            }
-                            aria-label="Filter by payment status"
-                            className="min-h-11 min-w-0 rounded-lg border border-input bg-card px-3 py-2 text-sm text-foreground sm:w-auto"
-                        >
-                            <option value="ALL">All payment</option>
-                            <option value="PAID">Paid</option>
-                            <option value="PART_PAID">Part-paid</option>
-                            <option value="UNPAID">Unpaid</option>
-                            <option value="PART_REFUNDED">Part-refunded</option>
-                            <option value="REFUNDED">Refunded</option>
-                        </select>
-                        {hasActiveFilters && (
-                            <button
-                                type="button"
-                                onClick={clearFilters}
-                                className="col-span-2 inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-border px-3 py-2 text-sm font-medium text-muted-foreground hover:bg-secondary hover:text-foreground sm:col-span-1 sm:w-auto"
+                        <div className="flex items-center gap-2">
+                            {hasActiveFilters && (
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setCustomRangeOpen(false);
+                                        clearFilters();
+                                    }}
+                                    className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg border border-border bg-card px-3 py-2 text-xs font-medium text-muted-foreground hover:bg-secondary hover:text-foreground"
+                                >
+                                    <RotateCcw className="h-3.5 w-3.5" />
+                                    Reset
+                                </button>
+                            )}
+                            <select
+                                value={activeFilters.sort}
+                                onChange={(e) =>
+                                    updateQueryParams({
+                                        sort: e.target.value === "newest" ? null : e.target.value,
+                                    })
+                                }
+                                aria-label="Sort orders"
+                                className="min-h-11 flex-1 rounded-lg border border-input bg-card px-3 py-2 text-sm font-medium text-foreground sm:flex-none"
                             >
-                                <RotateCcw className="h-4 w-4" />
-                                Clear filters
-                            </button>
-                        )}
+                                {(Object.keys(SORT_LABELS) as OrderSortOption[]).map((key) => (
+                                    <option key={key} value={key}>
+                                        {SORT_LABELS[key]}
+                                    </option>
+                                ))}
+                            </select>
+                        </div>
                     </div>
 
-                    {activeFilters.range === "custom" && (
-                        <CustomDateRangeFilter
-                            key={`${activeFilters.from}-${activeFilters.to}`}
-                            from={activeFilters.from}
-                            to={activeFilters.to}
-                            onApply={(from, to) =>
-                                updateQueryParams({
-                                    range: "custom",
-                                    from: from || null,
-                                    to: to || null,
-                                })
-                            }
-                        />
-                    )}
 
                     <div className="flex flex-wrap items-center gap-1.5">
                         {(
@@ -986,7 +985,8 @@ export function OrdersWorkspace({
                                     const selected = selectedIds.includes(order.id);
                                     const canPay =
                                         canMutate &&
-                                        order.fulfillmentStatus !== "CANCELLED" &&
+                                        (order.fulfillmentStatus === "UNFULFILLED" ||
+                                            order.fulfillmentStatus === "DISPATCHED") &&
                                         order.balanceDueKobo > 0;
                                     return (
                                         <div
@@ -999,7 +999,8 @@ export function OrdersWorkspace({
                                             <div className="flex items-start justify-between gap-2">
                                                 <div className="flex items-start gap-2.5 min-w-0">
                                                     {canMutate &&
-                                                        order.fulfillmentStatus !== "CANCELLED" && (
+                                                        (order.fulfillmentStatus === "UNFULFILLED" ||
+                                                            order.fulfillmentStatus === "DISPATCHED") && (
                                                             <input
                                                                 type="checkbox"
                                                                 checked={selected}
@@ -1039,7 +1040,8 @@ export function OrdersWorkspace({
                                                     <FulfillmentBadge status={order.fulfillmentStatus} />
                                                     <PaymentBadge status={order.paymentStatus} />
                                                     {order.balanceDueKobo > 0 &&
-                                                        order.fulfillmentStatus !== "CANCELLED" && (
+                                                        (order.fulfillmentStatus === "UNFULFILLED" ||
+                                                            order.fulfillmentStatus === "DISPATCHED") && (
                                                             <span className="money text-[11px] font-medium text-rose-700">
                                                                 Owes {formatNaira(order.balanceDueKobo)}
                                                             </span>
@@ -1121,9 +1123,10 @@ export function OrdersWorkspace({
                                                     <input
                                                         type="checkbox"
                                                         checked={allSelected}
+                                                        disabled={selectableOrderIds.length === 0}
                                                         onChange={toggleSelectAll}
-                                                        aria-label="Select all orders"
-                                                        className="h-4 w-4 rounded border-input"
+                                                        aria-label="Select active orders"
+                                                        className="h-4 w-4 rounded border-input disabled:opacity-30"
                                                     />
                                                 </th>
                                             )}
@@ -1144,27 +1147,33 @@ export function OrdersWorkspace({
                                             const selected = selectedIds.includes(order.id);
                                             const canPay =
                                                 canMutate &&
-                                                order.fulfillmentStatus !== "CANCELLED" &&
+                                                (order.fulfillmentStatus === "UNFULFILLED" ||
+                                                    order.fulfillmentStatus === "DISPATCHED") &&
                                                 order.balanceDueKobo > 0;
                                             return (
                                                 <tr
                                                     key={order.id}
+                                                    onClick={(e) => {
+                                                        if ((e.target as HTMLElement).closest("a, button, input, label")) return;
+                                                        router.push(`/orders/${order.id}`);
+                                                    }}
                                                     className={cn(
-                                                        "transition-colors hover:bg-muted/30",
+                                                        "cursor-pointer transition-colors hover:bg-muted/30",
                                                         selected && "bg-secondary/40",
                                                     )}
                                                 >
                                                     {canMutate && (
                                                         <td className="px-3 py-3">
-                                                            {order.fulfillmentStatus !== "CANCELLED" && (
-                                                                <input
-                                                                    type="checkbox"
-                                                                    checked={selected}
-                                                                    onChange={() => toggleSelectOrder(order.id)}
-                                                                    aria-label={`Select ${order.orderCode}`}
-                                                                    className="h-4 w-4 rounded border-input"
-                                                                />
-                                                            )}
+                                                            {(order.fulfillmentStatus === "UNFULFILLED" ||
+                                                                order.fulfillmentStatus === "DISPATCHED") && (
+                                                                    <input
+                                                                        type="checkbox"
+                                                                        checked={selected}
+                                                                        onChange={() => toggleSelectOrder(order.id)}
+                                                                        aria-label={`Select ${order.orderCode}`}
+                                                                        className="h-4 w-4 rounded border-input"
+                                                                    />
+                                                                )}
                                                         </td>
                                                     )}
                                                     <td className="px-3 py-3">
@@ -1209,7 +1218,8 @@ export function OrdersWorkspace({
                                                             {formatNaira(order.totalKobo)}
                                                         </p>
                                                         {order.balanceDueKobo > 0 &&
-                                                            order.fulfillmentStatus !== "CANCELLED" && (
+                                                            (order.fulfillmentStatus === "UNFULFILLED" ||
+                                                                order.fulfillmentStatus === "DISPATCHED") && (
                                                                 <p className="money text-[11px] font-medium text-rose-700">
                                                                     Owes {formatNaira(order.balanceDueKobo)}
                                                                 </p>

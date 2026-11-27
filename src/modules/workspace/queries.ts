@@ -59,23 +59,23 @@ export async function getWorkspaceOverview(
     ] = await Promise.all([
         canViewFinancials
             ? db
-            .select({
-                id: financialAccounts.id,
-                name: financialAccounts.name,
-                type: financialAccounts.type,
-                bankName: financialAccounts.bankName,
-                accountNumber: financialAccounts.accountNumber,
-                openingBalanceKobo: financialAccounts.openingBalanceKobo,
-                isDefaultCheckout: financialAccounts.isDefaultCheckout,
-            })
-            .from(financialAccounts)
-            .where(
-                and(
-                    eq(financialAccounts.vendorId, vendorId),
-                    eq(financialAccounts.isActive, true),
-                ),
-            )
-            .orderBy(asc(financialAccounts.createdAt))
+                .select({
+                    id: financialAccounts.id,
+                    name: financialAccounts.name,
+                    type: financialAccounts.type,
+                    bankName: financialAccounts.bankName,
+                    accountNumber: financialAccounts.accountNumber,
+                    openingBalanceKobo: financialAccounts.openingBalanceKobo,
+                    isDefaultCheckout: financialAccounts.isDefaultCheckout,
+                })
+                .from(financialAccounts)
+                .where(
+                    and(
+                        eq(financialAccounts.vendorId, vendorId),
+                        eq(financialAccounts.isActive, true),
+                    ),
+                )
+                .orderBy(asc(financialAccounts.createdAt))
             : Promise.resolve([]),
 
         canViewFinancials
@@ -169,25 +169,58 @@ export async function getWorkspaceOverview(
 
         canViewFinancials
             ? db
-            .select({
-                id: orders.id,
-                orderCode: orders.orderCode,
-                customerName: customers.name,
-                totalKobo: orders.totalKobo,
-                paymentStatus: orders.paymentStatus,
-                createdAt: orders.createdAt,
-            })
-            .from(orders)
-            .innerJoin(
-                customers,
-                and(
-                    eq(customers.id, orders.customerId),
-                    eq(customers.vendorId, vendorId),
-                ),
-            )
-            .where(eq(orders.vendorId, vendorId))
-            .orderBy(desc(orders.createdAt))
-            .limit(5)
+                .select({
+                    id: orders.id,
+                    orderCode: orders.orderCode,
+                    customerName: customers.name,
+                    totalKobo: orders.totalKobo,
+                    paymentStatus: orders.paymentStatus,
+                    createdAt: orders.createdAt,
+                })
+                .from(orders)
+                .innerJoin(
+                    customers,
+                    and(
+                        eq(customers.id, orders.customerId),
+                        eq(customers.vendorId, vendorId),
+                    ),
+                )
+                .where(eq(orders.vendorId, vendorId))
+                .orderBy(desc(orders.createdAt))
+                .limit(5)
+            : Promise.resolve([]),
+
+        canViewFinancials
+            ? db
+                .select({
+                    id: orders.id,
+                    orderCode: orders.orderCode,
+                    customerName: customers.name,
+                    totalKobo: orders.totalKobo,
+                    paymentStatus: orders.paymentStatus,
+                    fulfillmentStatus: orders.fulfillmentStatus,
+                    createdAt: orders.createdAt,
+                    itemsPreview: sql<string>`(
+                        SELECT COALESCE(
+                            string_agg(oi.quantity::text || 'x ' || oi.item_name_snapshot, ', '),
+                            ''
+                        )
+                        FROM order_items oi
+                        WHERE oi.vendor_id = ${orders.vendorId}
+                          AND oi.order_id = ${orders.id}
+                    )`,
+                })
+                .from(orders)
+                .innerJoin(
+                    customers,
+                    and(
+                        eq(customers.id, orders.customerId),
+                        eq(customers.vendorId, vendorId),
+                    ),
+                )
+                .where(eq(orders.vendorId, vendorId))
+                .orderBy(desc(orders.createdAt))
+                .limit(5)
             : Promise.resolve([]),
 
     ]);

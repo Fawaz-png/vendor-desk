@@ -107,24 +107,24 @@ export async function listOrders(
         filters.sort === "oldest"
             ? [asc(orders.orderedAt), asc(orders.createdAt)]
             : filters.sort === "highest_total"
-              ? [desc(orders.totalKobo), desc(orders.orderedAt)]
-              : filters.sort === "lowest_total"
-                ? [asc(orders.totalKobo), desc(orders.orderedAt)]
-                : filters.sort === "highest_balance"
-                  ? [
-                        desc(sql`${orders.totalKobo} - ${orders.amountPaidKobo}`),
-                        desc(orders.orderedAt),
-                    ]
-                  : filters.sort === "lowest_balance"
-                    ? [
-                          asc(sql`${orders.totalKobo} - ${orders.amountPaidKobo}`),
-                          desc(orders.orderedAt),
-                      ]
-                    : filters.sort === "customer_az"
-                      ? [asc(customers.name), desc(orders.orderedAt)]
-                      : filters.sort === "customer_za"
-                        ? [desc(customers.name), desc(orders.orderedAt)]
-                        : [desc(orders.orderedAt), desc(orders.createdAt)];
+                ? [desc(orders.totalKobo), desc(orders.orderedAt)]
+                : filters.sort === "lowest_total"
+                    ? [asc(orders.totalKobo), desc(orders.orderedAt)]
+                    : filters.sort === "highest_balance"
+                        ? [
+                            desc(sql`${orders.totalKobo} - ${orders.amountPaidKobo}`),
+                            desc(orders.orderedAt),
+                        ]
+                        : filters.sort === "lowest_balance"
+                            ? [
+                                asc(sql`${orders.totalKobo} - ${orders.amountPaidKobo}`),
+                                desc(orders.orderedAt),
+                            ]
+                            : filters.sort === "customer_az"
+                                ? [asc(customers.name), desc(orders.orderedAt)]
+                                : filters.sort === "customer_za"
+                                    ? [desc(customers.name), desc(orders.orderedAt)]
+                                    : [desc(orders.orderedAt), desc(orders.createdAt)];
 
     const limit = Math.min(Math.max(filters.limit ?? 50, 1), 200);
     const offset = Math.max(0, filters.offset ?? 0);
@@ -356,13 +356,21 @@ export async function getOrderDetail(ctx: SalesQueryContext, orderId: string) {
         }
     }
 
-    // Only attribute order-level discount against profit if all items have costs set
+    const isCancelled = header.order.fulfillmentStatus === "CANCELLED";
+
+    // Only attribute order-level discount and refunds against profit when all items have costs set.
+    // Cancelled orders have no product profit (stock was restored or never deducted).
     const estimatedProfitKobo =
-        !showFinancials || items.length === 0 || missingCostItemCount === items.length
+        !showFinancials ||
+            isCancelled ||
+            items.length === 0 ||
+            missingCostItemCount === items.length
             ? null
             : costedRevenueKobo -
             totalCogsKobo -
-            (missingCostItemCount === 0 ? header.order.discountKobo : 0);
+            (missingCostItemCount === 0
+                ? header.order.discountKobo + header.order.amountRefundedKobo
+                : 0);
 
     return {
         order: {
@@ -387,7 +395,10 @@ export async function getOrderDetail(ctx: SalesQueryContext, orderId: string) {
         profitSummary: showFinancials
             ? {
                 estimatedProfitKobo,
-                totalCogsKobo: missingCostItemCount === items.length ? null : totalCogsKobo,
+                totalCogsKobo:
+                    isCancelled || missingCostItemCount === items.length
+                        ? null
+                        : totalCogsKobo,
                 missingCostItemCount,
             }
             : null,

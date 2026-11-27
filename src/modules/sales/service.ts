@@ -919,6 +919,12 @@ export async function cancelOrder(
                 "This order is already cancelled.",
             );
         }
+        if (order.fulfillmentStatus === "COMPLETED") {
+            throw new SalesServiceError(
+                "INVALID_STATE",
+                "Completed orders cannot be cancelled. Issue a refund or log a stock adjustment instead.",
+            );
+        }
 
         // 1. Reverse stock depending on current stockState
         if (order.stockState === "RESERVED" || order.stockState === "DEDUCTED") {
@@ -1616,6 +1622,12 @@ export async function assignDispatchAndQuote(
             throw new SalesServiceError(
                 "INVALID_STATE",
                 "Cannot assign dispatch to a cancelled order.",
+            );
+        }
+        if (order.fulfillmentStatus === "COMPLETED") {
+            throw new SalesServiceError(
+                "INVALID_STATE",
+                "Completed orders cannot be modified or re-dispatched.",
             );
         }
 

@@ -188,21 +188,16 @@ export function DashboardShell({
                         <p className="truncate text-sm font-semibold tracking-tight text-foreground">
                             {vendor.businessName}
                         </p>
-                        <div className="min-w-0 flex-1">
-                            <p className="truncate text-sm font-semibold tracking-tight text-foreground">
-                                {vendor.businessName}
-                            </p>
-                            <a
-                                href={`/${vendor.slug}`}
-                                target="_blank"
-                                rel="noreferrer"
-                                title="Open live storefront"
-                                className="inline-flex max-w-full items-center gap-1 truncate font-mono text-[11px] text-muted-foreground transition-colors hover:text-foreground hover:underline"
-                            >
-                                <span className="truncate">/{vendor.slug}</span>
-                                <ExternalLink className="h-2.5 w-2.5 shrink-0" />
-                            </a>
-                        </div>
+                        <a
+                            href={`/${vendor.slug}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            title="Open live storefront"
+                            className="inline-flex max-w-full items-center gap-1 truncate font-mono text-[11px] text-muted-foreground transition-colors hover:text-foreground hover:underline"
+                        >
+                            <span className="truncate">/{vendor.slug}</span>
+                            <ExternalLink className="h-2.5 w-2.5 shrink-0" />
+                        </a>
                     </div>
                 </div>
 
