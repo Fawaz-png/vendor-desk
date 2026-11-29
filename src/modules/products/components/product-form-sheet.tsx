@@ -337,9 +337,29 @@ function ProductFormBody({
         }
     }
 
+    function advanceToStepTwo() {
+        setError(null);
+        if (!name.trim()) {
+            setError("Add a name so you can recognise this item.");
+            return;
+        }
+        if (!hasVariants && (sellingPriceKobo === null || sellingPriceKobo < 0)) {
+            setError("Add the price you plan to sell it for.");
+            return;
+        }
+        setCreationStep(2);
+        requestAnimationFrame(() => stepHeadingRef.current?.focus());
+    }
+
     function handleSubmit(e: React.FormEvent) {
         e.preventDefault();
         setError(null);
+
+        // Never submit from Step 1 (e.g. pressing Enter on name/price)
+        if (!isEdit && creationStep === 1) {
+            advanceToStepTwo();
+            return;
+        }
 
         const trimmedName = name.trim();
         if (!trimmedName) {
@@ -567,109 +587,157 @@ function ProductFormBody({
             )}
 
             {isEdit || creationStep === 1 ? (
-            <div className="space-y-4">
-                <h3
-                    ref={stepHeadingRef}
-                    tabIndex={-1}
-                    className="text-sm font-semibold text-foreground outline-none"
-                >
-                    Start with the basics
-                </h3>
-                {/* Product Name */}
-                <div className="space-y-1.5">
-                    <label
-                        htmlFor="product-name"
-                        className="block text-xs font-medium text-foreground"
+                <div className="space-y-4">
+                    <h3
+                        ref={stepHeadingRef}
+                        tabIndex={-1}
+                        className="text-sm font-semibold text-foreground outline-none"
                     >
-                        Item name <span className="text-destructive">*</span>
-                    </label>
-                    <input
-                        id="product-name"
-                        type="text"
-                        autoFocus={!isEdit}
-                        maxLength={160}
-                        value={name}
-                        onChange={(e) => setName(e.target.value)}
-                        placeholder={copy.namePlaceholder}
-                        className="w-full rounded-lg border border-input bg-card px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground/60 focus:border-foreground/50 focus:outline-none focus:ring-2 focus:ring-ring/20"
-                    />
-                </div>
+                        Start with the basics
+                    </h3>
+                    {/* Product Name */}
+                    <div className="space-y-1.5">
+                        <label
+                            htmlFor="product-name"
+                            className="block text-xs font-medium text-foreground"
+                        >
+                            Item name <span className="text-destructive">*</span>
+                        </label>
+                        <input
+                            id="product-name"
+                            type="text"
+                            autoFocus={!isEdit}
+                            maxLength={160}
+                            value={name}
+                            onChange={(e) => setName(e.target.value)}
+                            placeholder={copy.namePlaceholder}
+                            className="w-full rounded-lg border border-input bg-card px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground/60 focus:border-foreground/50 focus:outline-none focus:ring-2 focus:ring-ring/20"
+                        />
+                    </div>
 
-                {/* Product Type Pills */}
-                <div className="space-y-1.5">
-                    <span className="block text-xs font-medium text-foreground">
-                        What are you selling?
-                    </span>
-                    <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-secondary p-1">
-                        {(["PRODUCT", "SERVICE", "DIGITAL"] as const).map(
-                            (t) => (
+                    {/* Product Type Pills */}
+                    <div className="space-y-1.5">
+                        <span className="block text-xs font-medium text-foreground">
+                            What are you selling?
+                        </span>
+                        <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-secondary p-1">
+                            {(["PRODUCT", "SERVICE", "DIGITAL"] as const).map(
+                                (t) => (
+                                    <button
+                                        key={t}
+                                        type="button"
+                                        onClick={() => setType(t)}
+                                        className={[
+                                            "rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors",
+                                            type === t
+                                                ? "bg-card text-foreground shadow-xs"
+                                                : "text-muted-foreground hover:text-foreground",
+                                        ].join(" ")}
+                                    >
+                                        {t === "PRODUCT"
+                                            ? "Physical"
+                                            : t === "SERVICE"
+                                                ? "Service"
+                                                : "Digital"}
+                                    </button>
+                                ),
+                            )}
+                        </div>
+                        <p className="text-[11px] text-muted-foreground">
+                            Physical items can have a stock count. Services and
+                            digital items do not need one.
+                        </p>
+                    </div>
+
+
+                    {/* Fulfillment Style (Create mode, physical items) */}
+                    {!isEdit && supportsStock && (
+                        <div className="space-y-1.5">
+                            <span className="block text-xs font-medium text-foreground">
+                                How do you fulfill this item?
+                            </span>
+                            <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-secondary p-1">
                                 <button
-                                    key={t}
                                     type="button"
-                                    onClick={() => setType(t)}
+                                    onClick={() => {
+                                        setTrackStock(true);
+                                        setAllowBackorder(false);
+                                    }}
                                     className={[
-                                        "rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors",
-                                        type === t
+                                        "rounded-lg px-2.5 py-2 text-xs font-medium transition-colors",
+                                        trackStock
                                             ? "bg-card text-foreground shadow-xs"
                                             : "text-muted-foreground hover:text-foreground",
                                     ].join(" ")}
                                 >
-                                    {t === "PRODUCT"
-                                        ? "Physical"
-                                        : t === "SERVICE"
-                                            ? "Service"
-                                            : "Digital"}
+                                    I have it on ground
                                 </button>
-                            ),
-                        )}
-                    </div>
-                    <p className="text-[11px] text-muted-foreground">
-                        Physical items can have a stock count. Services and
-                        digital items do not need one.
-                    </p>
-                </div>
-
-                {/* Quick Price & Opening Stock (Create mode, simple product) */}
-                {!isEdit && !hasVariants && (
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                        <div className="space-y-1.5">
-                            <label
-                                htmlFor="product-selling-price"
-                                className="block text-xs font-medium text-foreground"
-                            >
-                                {copy.priceLabel}{" "}
-                                <span className="text-destructive">*</span>
-                            </label>
-                            <NairaInput
-                                id="product-selling-price"
-                                valueKobo={sellingPriceKobo}
-                                onChangeKobo={setSellingPriceKobo}
-                                placeholder={copy.pricePlaceholder}
-                            />
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setTrackStock(false);
+                                        setAllowBackorder(false);
+                                        setOpeningStockQty("0");
+                                    }}
+                                    className={[
+                                        "rounded-lg px-2.5 py-2 text-xs font-medium transition-colors",
+                                        !trackStock
+                                            ? "bg-card text-foreground shadow-xs"
+                                            : "text-muted-foreground hover:text-foreground",
+                                    ].join(" ")}
+                                >
+                                    Made / ordered after pay
+                                </button>
+                            </div>
+                            <p className="text-[11px] text-muted-foreground">
+                                {trackStock
+                                    ? "We’ll track shelf count and warn you when stock runs low."
+                                    : "Customers can order anytime without hitting a “Sold out” block."}
+                            </p>
                         </div>
+                    )}
 
-                        {supportsStock && trackStock && (
+                    {/* Quick Price & Opening Stock (Create mode, simple product) */}
+                    {!isEdit && !hasVariants && (
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                             <div className="space-y-1.5">
                                 <label
-                                    htmlFor="product-opening-stock"
+                                    htmlFor="product-selling-price"
                                     className="block text-xs font-medium text-foreground"
                                 >
-                                    How many do you have now?
+                                    {copy.priceLabel}{" "}
+                                    <span className="text-destructive">*</span>
                                 </label>
-                                <QuantityInput
-                                    id="product-opening-stock"
-                                    value={openingStockQty}
-                                    onChange={setOpeningStockQty}
-                                    className="money w-full rounded-lg border border-input bg-card px-3 py-2 text-sm text-foreground focus:border-foreground/50 focus:outline-none focus:ring-2 focus:ring-ring/20"
+                                <NairaInput
+                                    id="product-selling-price"
+                                    valueKobo={sellingPriceKobo}
+                                    onChangeKobo={setSellingPriceKobo}
+                                    placeholder={copy.pricePlaceholder}
                                 />
-                                <p className="text-[11px] text-muted-foreground">
-                                    This is your starting count. Adding it here won&apos;t change your money balance.
-                                </p>
                             </div>
-                        )}
-                    </div>
-                )}
-            </div>
+
+                            {supportsStock && trackStock && (
+                                <div className="space-y-1.5">
+                                    <label
+                                        htmlFor="product-opening-stock"
+                                        className="block text-xs font-medium text-foreground"
+                                    >
+                                        How many do you have now?
+                                    </label>
+                                    <QuantityInput
+                                        id="product-opening-stock"
+                                        value={openingStockQty}
+                                        onChange={setOpeningStockQty}
+                                        className="money w-full rounded-lg border border-input bg-card px-3 py-2 text-sm text-foreground focus:border-foreground/50 focus:outline-none focus:ring-2 focus:ring-ring/20"
+                                    />
+                                    <p className="text-[11px] text-muted-foreground">
+                                        This is your starting count. Adding it here won&apos;t change your money balance.
+                                    </p>
+                                </div>
+                            )}
+                        </div>
+                    )}
+                </div>
             ) : null}
 
             {isEdit || creationStep === 2 ? (
@@ -745,76 +813,76 @@ function ProductFormBody({
                         !hasVariants &&
                         canViewCosts &&
                         copy.showCost && (
-                        <div className="space-y-1.5">
-                            <label
-                                htmlFor="product-cost-price"
-                                className="block text-xs font-medium text-foreground"
-                            >
-                                {copy.costLabel}{" "}
-                                <span className="font-normal text-muted-foreground">
-                                    (optional — leave blank if unsure)
-                                </span>
-                            </label>
-                            <NairaInput
-                                id="product-cost-price"
-                                valueKobo={costPriceKobo}
-                                onChangeKobo={setCostPriceKobo}
-                                placeholder="4,200"
-                            />
-                            {costPriceKobo !== null && costPriceKobo > 0 && (
-                                <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                                    <span className="text-[11px] text-muted-foreground">
-                                        Set a selling price:
-                                    </span>
-                                    {(
-                                        [
-                                            { label: "+30%", mult: 1.3 },
-                                            { label: "+50%", mult: 1.5 },
-                                            { label: "2×", mult: 2 },
-                                        ] as const
-                                    ).map((preset) => {
-                                        const suggested = Math.round(
-                                            costPriceKobo * preset.mult,
-                                        );
-                                        return (
-                                            <button
-                                                key={preset.label}
-                                                type="button"
-                                                onClick={() =>
-                                                    setSellingPriceKobo(suggested)
-                                                }
-                                                className="money rounded-full border border-border bg-card px-2 py-0.5 text-[11px] font-medium text-foreground transition-colors hover:border-foreground/40 hover:bg-secondary"
-                                            >
-                                                {preset.label} (
-                                                {formatNairaCompact(suggested)})
-                                            </button>
-                                        );
-                                    })}
-                                </div>
-                            )}
-                            {profitPreview && (
-                                <p
-                                    className={[
-                                        "money text-[11px] font-medium",
-                                        profitPreview.profitKobo < 0
-                                            ? "text-destructive"
-                                            : "text-success",
-                                    ].join(" ")}
+                            <div className="space-y-1.5">
+                                <label
+                                    htmlFor="product-cost-price"
+                                    className="block text-xs font-medium text-foreground"
                                 >
-                                    {profitPreview.profitKobo < 0
-                                        ? `About ${formatNairaCompact(Math.abs(profitPreview.profitKobo))} less than the item cost at this price.`
-                                        : `About ${formatNairaCompact(profitPreview.profitKobo)} left after item cost (${profitPreview.marginPct}% of the price).`}
-                                </p>
-                            )}
-                            {profitPreview && (
-                                <QuickTip>
-                                    This is a guide, not a promise. It subtracts
-                                    the item cost only—not delivery, ads, or
-                                    other business expenses.
-                                </QuickTip>
-                            )}
-                        </div>
-                    )}
+                                    {copy.costLabel}{" "}
+                                    <span className="font-normal text-muted-foreground">
+                                        (optional — leave blank if unsure)
+                                    </span>
+                                </label>
+                                <NairaInput
+                                    id="product-cost-price"
+                                    valueKobo={costPriceKobo}
+                                    onChangeKobo={setCostPriceKobo}
+                                    placeholder="4,200"
+                                />
+                                {costPriceKobo !== null && costPriceKobo > 0 && (
+                                    <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                                        <span className="text-[11px] text-muted-foreground">
+                                            Set a selling price:
+                                        </span>
+                                        {(
+                                            [
+                                                { label: "+30%", mult: 1.3 },
+                                                { label: "+50%", mult: 1.5 },
+                                                { label: "2×", mult: 2 },
+                                            ] as const
+                                        ).map((preset) => {
+                                            const suggested = Math.round(
+                                                costPriceKobo * preset.mult,
+                                            );
+                                            return (
+                                                <button
+                                                    key={preset.label}
+                                                    type="button"
+                                                    onClick={() =>
+                                                        setSellingPriceKobo(suggested)
+                                                    }
+                                                    className="money rounded-full border border-border bg-card px-2 py-0.5 text-[11px] font-medium text-foreground transition-colors hover:border-foreground/40 hover:bg-secondary"
+                                                >
+                                                    {preset.label} (
+                                                    {formatNairaCompact(suggested)})
+                                                </button>
+                                            );
+                                        })}
+                                    </div>
+                                )}
+                                {profitPreview && (
+                                    <p
+                                        className={[
+                                            "money text-[11px] font-medium",
+                                            profitPreview.profitKobo < 0
+                                                ? "text-destructive"
+                                                : "text-success",
+                                        ].join(" ")}
+                                    >
+                                        {profitPreview.profitKobo < 0
+                                            ? `About ${formatNairaCompact(Math.abs(profitPreview.profitKobo))} less than the item cost at this price.`
+                                            : `About ${formatNairaCompact(profitPreview.profitKobo)} left after item cost (${profitPreview.marginPct}% of the price).`}
+                                    </p>
+                                )}
+                                {profitPreview && (
+                                    <QuickTip>
+                                        This is a guide, not a promise. It subtracts
+                                        the item cost only—not delivery, ads, or
+                                        other business expenses.
+                                    </QuickTip>
+                                )}
+                            </div>
+                        )}
 
                     {/* Category + Inline Quick-Create */}
                     <div className="space-y-1.5">
@@ -1101,19 +1169,19 @@ function ProductFormBody({
                                     />
                                 </div>
                                 {type === "PRODUCT" && (
-                                <div className="space-y-1">
-                                    <label className="block text-[11px] font-medium text-muted-foreground">
-                                        Item code (optional)
-                                    </label>
-                                    <input
-                                        type="text"
-                                        maxLength={64}
-                                        value={sku}
-                                        onChange={(e) => setSku(e.target.value)}
-                                        placeholder="e.g. VLG-01"
-                                        className="w-full rounded-lg border border-input bg-card px-2.5 py-1.5 text-xs text-foreground"
-                                    />
-                                </div>
+                                    <div className="space-y-1">
+                                        <label className="block text-[11px] font-medium text-muted-foreground">
+                                            Item code (optional)
+                                        </label>
+                                        <input
+                                            type="text"
+                                            maxLength={64}
+                                            value={sku}
+                                            onChange={(e) => setSku(e.target.value)}
+                                            placeholder="e.g. VLG-01"
+                                            className="w-full rounded-lg border border-input bg-card px-2.5 py-1.5 text-xs text-foreground"
+                                        />
+                                    </div>
                                 )}
                             </div>
 
@@ -1135,102 +1203,129 @@ function ProductFormBody({
                             {type === "PRODUCT" && (
                                 <div className="space-y-2 pt-1">
                                     <div className="flex items-center justify-between">
-                                    <span className="text-xs font-medium text-foreground">
-                                        Price for larger orders{" "}
-                                        <span className="font-normal text-muted-foreground">
-                                            (optional)
+                                        <span className="text-xs font-medium text-foreground">
+                                            Price for larger orders{" "}
+                                            <span className="font-normal text-muted-foreground">
+                                                (optional)
+                                            </span>
                                         </span>
-                                    </span>
-                                    <button
-                                        type="button"
-                                        onClick={() =>
-                                            setPriceTiers((prev) => [
-                                                ...prev,
-                                                {
-                                                    key: uid(),
-                                                    minQty: "6",
-                                                    unitPriceKobo: null,
-                                                    label: "",
-                                                },
-                                            ])
-                                        }
-                                        className="inline-flex items-center gap-1 text-[11px] font-medium text-accent-foreground hover:underline"
-                                    >
-                                        <Plus className="h-3 w-3" />
-                                        Add a quantity price
-                                    </button>
-                                    </div>
-
-                                {priceTiers.map((tier) => (
-                                    <div
-                                        key={tier.key}
-                                        className="grid grid-cols-12 items-center gap-2"
-                                    >
-                                        <div className="col-span-3">
-                                            <QuantityInput
-                                                min={2}
-                                                value={tier.minQty}
-                                                onChange={(value) =>
-                                                    setPriceTiers((prev) =>
-                                                        prev.map((t) =>
-                                                            t.key === tier.key
-                                                                ? { ...t, minQty: value }
-                                                                : t,
-                                                        ),
-                                                    )
-                                                }
-                                                placeholder="6+"
-                                                className="money w-full rounded-lg border border-input bg-card px-2 py-1.5 text-xs text-foreground"
-                                            />
-                                        </div>
-                                        <div className="col-span-4">
-                                            <NairaInput
-                                                compact
-                                                valueKobo={tier.unitPriceKobo}
-                                                onChangeKobo={(kobo) =>
-                                                    setPriceTiers((prev) =>
-                                                        prev.map((t) =>
-                                                            t.key === tier.key
-                                                                ? { ...t, unitPriceKobo: kobo }
-                                                                : t,
-                                                        ),
-                                                    )
-                                                }
-                                                placeholder="Each"
-                                            />
-                                        </div>
-                                        <div className="col-span-4">
-                                            <input
-                                                type="text"
-                                                value={tier.label}
-                                                onChange={(e) =>
-                                                    setPriceTiers((prev) =>
-                                                        prev.map((t) =>
-                                                            t.key === tier.key
-                                                                ? { ...t, label: e.target.value }
-                                                                : t,
-                                                        ),
-                                                    )
-                                                }
-                                                placeholder="e.g. Half dozen"
-                                                className="w-full rounded-lg border border-input bg-card px-2 py-1.5 text-xs text-foreground"
-                                            />
-                                        </div>
                                         <button
                                             type="button"
                                             onClick={() =>
-                                                setPriceTiers((prev) =>
-                                                    prev.filter(
-                                                        (t) => t.key !== tier.key,
-                                                    ),
-                                                )
+                                                setPriceTiers((prev) => [
+                                                    ...prev,
+                                                    {
+                                                        key: uid(),
+                                                        minQty: "6",
+                                                        unitPriceKobo: null,
+                                                        label: "",
+                                                    },
+                                                ])
                                             }
-                                            className="col-span-1 flex justify-center text-muted-foreground hover:text-destructive"
+                                            className="inline-flex items-center gap-1 text-[11px] font-medium text-accent-foreground hover:underline"
                                         >
-                                            <Trash2 className="h-3.5 w-3.5" />
+                                            <Plus className="h-3 w-3" />
+                                            Add a quantity price
                                         </button>
                                     </div>
-                                ))}
+
+                                    {priceTiers.map((tier) => {
+                                        const parsedMinQty = Number.parseInt(tier.minQty, 10);
+                                        const validQty =
+                                            Number.isInteger(parsedMinQty) && parsedMinQty >= 2;
+                                        const packTotalKobo =
+                                            validQty && tier.unitPriceKobo !== null
+                                                ? parsedMinQty * tier.unitPriceKobo
+                                                : null;
+                                        const higherThanRetail =
+                                            sellingPriceKobo !== null &&
+                                            tier.unitPriceKobo !== null &&
+                                            tier.unitPriceKobo >= sellingPriceKobo;
+
+                                        return (
+                                            <div key={tier.key} className="space-y-1">
+                                                <div className="grid grid-cols-12 items-center gap-2">
+                                                    <div className="col-span-3">
+                                                        <QuantityInput
+                                                            min={2}
+                                                            value={tier.minQty}
+                                                            onChange={(value) =>
+                                                                setPriceTiers((prev) =>
+                                                                    prev.map((t) =>
+                                                                        t.key === tier.key
+                                                                            ? { ...t, minQty: value }
+                                                                            : t,
+                                                                    ),
+                                                                )
+                                                            }
+                                                            placeholder="6+"
+                                                            className="money w-full rounded-lg border border-input bg-card px-2 py-1.5 text-xs text-foreground"
+                                                        />
+                                                    </div>
+                                                    <div className="col-span-4">
+                                                        <NairaInput
+                                                            compact
+                                                            valueKobo={tier.unitPriceKobo}
+                                                            onChangeKobo={(kobo) =>
+                                                                setPriceTiers((prev) =>
+                                                                    prev.map((t) =>
+                                                                        t.key === tier.key
+                                                                            ? { ...t, unitPriceKobo: kobo }
+                                                                            : t,
+                                                                    ),
+                                                                )
+                                                            }
+                                                            placeholder="Price each"
+                                                        />
+                                                    </div>
+                                                    <div className="col-span-4">
+                                                        <input
+                                                            type="text"
+                                                            value={tier.label}
+                                                            onChange={(e) =>
+                                                                setPriceTiers((prev) =>
+                                                                    prev.map((t) =>
+                                                                        t.key === tier.key
+                                                                            ? { ...t, label: e.target.value }
+                                                                            : t,
+                                                                    ),
+                                                                )
+                                                            }
+                                                            placeholder="e.g. Half dozen"
+                                                            className="w-full rounded-lg border border-input bg-card px-2 py-1.5 text-xs text-foreground"
+                                                        />
+                                                    </div>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() =>
+                                                            setPriceTiers((prev) =>
+                                                                prev.filter(
+                                                                    (t) => t.key !== tier.key,
+                                                                ),
+                                                            )
+                                                        }
+                                                        className="col-span-1 flex justify-center text-muted-foreground hover:text-destructive"
+                                                    >
+                                                        <Trash2 className="h-3.5 w-3.5" />
+                                                    </button>
+                                                </div>
+                                                {packTotalKobo !== null && tier.unitPriceKobo !== null && (
+                                                    <p
+                                                        className={[
+                                                            "money text-[11px]",
+                                                            higherThanRetail
+                                                                ? "font-medium text-amber-700"
+                                                                : "text-muted-foreground",
+                                                        ].join(" ")}
+                                                    >
+                                                        {higherThanRetail
+                                                            ? `Heads up: enter price per item, not pack total (${formatNairaCompact(tier.unitPriceKobo)} each = ${formatNairaCompact(packTotalKobo)} for ${parsedMinQty}).`
+                                                            : `Customer pays ${formatNairaCompact(tier.unitPriceKobo)} each · ${formatNairaCompact(packTotalKobo)} total for ${parsedMinQty}`}
+                                                    </p>
+                                                )}
+                                            </div>
+                                        );
+                                    })}
                                 </div>
                             )}
                         </div>
@@ -1343,49 +1438,37 @@ function ProductFormBody({
                     <span />
                 )}
                 <div className="flex gap-2">
-                <button
-                    type="button"
-                    onClick={onClose}
-                    disabled={isPending}
-                    className="min-h-11 rounded-lg border border-border bg-card px-4 text-sm font-medium text-foreground hover:bg-secondary"
-                >
-                    Cancel
-                </button>
-                {!isEdit && creationStep === 1 ? (
                     <button
                         type="button"
-                        onClick={() => {
-                            setError(null);
-                            if (!name.trim()) {
-                                setError("Add a name so you can recognise this item.");
-                                return;
-                            }
-                            if (!hasVariants && sellingPriceKobo === null) {
-                                setError("Add the price you plan to sell it for.");
-                                return;
-                            }
-                            setCreationStep(2);
-                            requestAnimationFrame(() =>
-                                stepHeadingRef.current?.focus(),
-                            );
-                        }}
-                        className="min-h-11 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90"
-                    >
-                        Continue
-                    </button>
-                ) : (
-                    <button
-                        type="submit"
+                        onClick={onClose}
                         disabled={isPending}
-                        className="min-h-11 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-50"
+                        className="min-h-11 rounded-lg border border-border bg-card px-4 text-sm font-medium text-foreground hover:bg-secondary"
                     >
-                        {isPending
-                            ? "Saving..."
-                            : isEdit
-                                ? "Save changes"
-                                : "Add item"}
+                        Cancel
                     </button>
-                )}
+                    {!isEdit && creationStep === 1 ? (
+                        <button
+                            key="continue-step-1"
+                            type="button"
+                            onClick={advanceToStepTwo}
+                            className="min-h-11 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90"
+                        >
+                            Continue
+                        </button>
+                    ) : (
+                        <button
+                            key="submit-product"
+                            type="submit"
+                            disabled={isPending}
+                            className="min-h-11 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-50"
+                        >
+                            {isPending
+                                ? "Saving..."
+                                : isEdit
+                                    ? "Save changes"
+                                    : "Add item"}
+                        </button>
+                    )}
                 </div>
             </div>
         </form>

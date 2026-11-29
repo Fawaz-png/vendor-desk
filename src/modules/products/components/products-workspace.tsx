@@ -4,7 +4,6 @@ import {
     useEffect,
     useRef,
     useState,
-    useSyncExternalStore,
     useTransition,
 } from "react";
 import Link from "next/link";
@@ -175,17 +174,7 @@ export function ProductsWorkspace({
     const [viewMode, setViewMode] = useState<"table" | "grid">("table");
     const [selectedIds, setSelectedIds] = useState<string[]>([]);
     const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-    const isMobile = useSyncExternalStore(
-        (onStoreChange) => {
-            const mediaQuery = window.matchMedia("(max-width: 767px)");
-            mediaQuery.addEventListener("change", onStoreChange);
-            return () =>
-                mediaQuery.removeEventListener("change", onStoreChange);
-        },
-        () => window.matchMedia("(max-width: 767px)").matches,
-        () => false,
-    );
-    const displayedViewMode = isMobile ? "grid" : viewMode;
+    const displayedViewMode = viewMode;
     const pageCount = Math.max(1, Math.ceil(totalProducts / pageSize));
     const firstItemNumber =
         totalProducts === 0 ? 0 : (currentPage - 1) * pageSize + 1;
@@ -520,7 +509,7 @@ export function ProductsWorkspace({
                             </DropdownMenuTrigger>
                             <DropdownMenuContent
                                 align="end"
-                                className="w-56 rounded-xl border border-border p-1.5"
+                                className="no-print w-56 rounded-xl border border-border p-1.5"
                             >
                                 <DropdownMenuItem
                                     onClick={handleCopyFilteredWhatsApp}
@@ -529,7 +518,9 @@ export function ProductsWorkspace({
                                     <Copy className="mr-2 h-4 w-4 text-accent-foreground" />
                                     Copy WhatsApp price list
                                 </DropdownMenuItem>
+
                                 <DropdownMenuSeparator />
+
                                 <DropdownMenuItem
                                     onClick={() => handleExport("xlsx")}
                                     className="cursor-pointer rounded-lg"
@@ -545,13 +536,19 @@ export function ProductsWorkspace({
                                     Download CSV (.csv)
                                 </DropdownMenuItem>
                                 <DropdownMenuItem
-                                    onClick={() => window.print()}
+                                    onClick={() =>
+                                        window.setTimeout(
+                                            () => window.print(),
+                                            150,
+                                        )
+                                    }
                                     className="cursor-pointer rounded-lg"
                                 >
                                     <Printer className="mr-2 h-4 w-4 text-muted-foreground" />
                                     Print this page
                                 </DropdownMenuItem>
                             </DropdownMenuContent>
+
                         </DropdownMenu>
 
                         {canViewCosts && (
@@ -587,75 +584,194 @@ export function ProductsWorkspace({
                 >
                     {showMobileSummary ? "Hide stock summary" : "Show stock summary"}
                     <ChevronDown
-                        className={`h-4 w-4 transition-transform ${
-                            showMobileSummary ? "rotate-180" : ""
-                        }`}
+                        className={`h-4 w-4 transition-transform ${showMobileSummary ? "rotate-180" : ""
+                            }`}
                     />
                 </button>
 
                 <div className={showMobileSummary ? "block" : "hidden md:block"}>
-                {/* Catalog Metrics Strip: Bold Value Anchor + Operational Counters */}
-                {canViewCosts ? (
-                    <div className="grid gap-3 lg:grid-cols-12">
-                        <div className="flex flex-col justify-between rounded-2xl bg-[#18181B] px-5 py-4 text-[#FAF9F7] shadow-sm lg:col-span-5">
-                            <div className="flex items-center justify-between gap-2">
-                                <p className="text-[11px] font-medium text-zinc-400">
-                                    Total selling value of stock
+                    {/* Catalog Metrics Strip: Bold Value Anchor + Operational Counters */}
+                    {canViewCosts ? (
+                        <div className="grid gap-3 lg:grid-cols-12">
+                            <div className="flex flex-col justify-between rounded-2xl bg-[#18181B] px-5 py-4 text-[#FAF9F7] shadow-sm lg:col-span-5">
+                                <div className="flex items-center justify-between gap-2">
+                                    <p className="text-[11px] font-medium text-zinc-400">
+                                        Total selling value of stock
+                                    </p>
+                                    <button
+                                        type="button"
+                                        onClick={() => setHideValues((v) => !v)}
+                                        aria-label={
+                                            hideValues
+                                                ? "Show stock values"
+                                                : "Hide stock values"
+                                        }
+                                        className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full bg-white/10 text-zinc-200 transition-colors hover:bg-white/15"
+                                    >
+                                        {hideValues ? (
+                                            <EyeOff className="h-3.5 w-3.5" />
+                                        ) : (
+                                            <Eye className="h-3.5 w-3.5" />
+                                        )}
+                                    </button>
+                                </div>
+
+                                <p className="money mt-1 text-2xl font-semibold tracking-tight text-white sm:text-3xl">
+                                    {renderSecretMoney(
+                                        catalogInsights.totalRetailValueKobo,
+                                    )}
                                 </p>
+
+                                <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-white/10 pt-2.5 text-xs text-zinc-400">
+                                    <span>
+                                        What you paid{" "}
+                                        <strong className="money font-medium text-zinc-100">
+                                            {renderSecretMoney(
+                                                summary.totalInventoryValueKobo ?? 0,
+                                            )}
+                                        </strong>
+                                    </span>
+                                    <span>
+                                        Possible profit{" "}
+                                        <strong className="money font-medium text-emerald-400">
+                                            {renderSecretMoney(
+                                                catalogInsights.projectedProfitKobo,
+                                            )}
+                                        </strong>
+                                    </span>
+                                </div>
+                                <QuickTip
+                                    className="mt-2 text-[11px] text-zinc-300 [&_button]:text-zinc-300 [&_button:hover]:text-white"
+                                    label="What do these numbers mean?"
+                                >
+                                    Selling value is what your current stock could
+                                    bring in at today’s prices. Possible profit
+                                    subtracts item costs we know; it does not
+                                    include other business expenses.
+                                </QuickTip>
+                            </div>
+
+                            <div className="editorial-card grid grid-cols-2 divide-x divide-y divide-border overflow-hidden rounded-2xl border border-border bg-card sm:grid-cols-4 sm:divide-y-0 lg:col-span-7">
                                 <button
                                     type="button"
-                                    onClick={() => setHideValues((v) => !v)}
-                                    aria-label={
-                                        hideValues
-                                            ? "Show stock values"
-                                            : "Hide stock values"
+                                    onClick={() =>
+                                        updateFilters({
+                                            status: "ALL_ACTIVE_AND_DRAFT",
+                                            stock: "ALL",
+                                            margin: "ALL",
+                                        })
                                     }
-                                    className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full bg-white/10 text-zinc-200 transition-colors hover:bg-white/15"
+                                    className="flex cursor-pointer flex-col justify-between px-4 py-4 text-left transition-colors hover:bg-muted/40"
                                 >
-                                    {hideValues ? (
-                                        <EyeOff className="h-3.5 w-3.5" />
-                                    ) : (
-                                        <Eye className="h-3.5 w-3.5" />
-                                    )}
+                                    <p className="text-[11px] font-medium text-muted-foreground">
+                                        Active items
+                                    </p>
+                                    <div className="mt-2">
+                                        <p className="money text-2xl font-semibold text-foreground">
+                                            {summary.activeProductsCount}
+                                        </p>
+                                        <p className="mt-0.5 text-[11px] text-muted-foreground">
+                                            {catalogInsights.totalUnitsOnShelf.toLocaleString(
+                                                "en-NG",
+                                            )}{" "}
+                                            units stocked
+                                        </p>
+                                    </div>
+                                </button>
+
+                                <button
+                                    type="button"
+                                    onClick={() =>
+                                        updateFilters({
+                                            status: "ALL_ACTIVE_AND_DRAFT",
+                                            stock:
+                                                filters.stock === "LOW_STOCK"
+                                                    ? "ALL"
+                                                    : "LOW_STOCK",
+                                            margin: "ALL",
+                                        })
+                                    }
+                                    className={`flex cursor-pointer flex-col justify-between px-4 py-4 text-left transition-colors hover:bg-muted/40 ${filters.stock === "LOW_STOCK"
+                                        ? "bg-amber-50/70"
+                                        : ""
+                                        }`}
+                                >
+                                    <p className="text-[11px] font-medium text-muted-foreground">
+                                        Running low
+                                    </p>
+                                    <div className="mt-2">
+                                        <p className="money text-2xl font-semibold text-warning">
+                                            {summary.lowStockVariantsCount}
+                                        </p>
+                                        <p className="mt-0.5 text-[11px] text-muted-foreground">
+                                            Tap to filter
+                                        </p>
+                                    </div>
+                                </button>
+
+                                <button
+                                    type="button"
+                                    onClick={() =>
+                                        updateFilters({
+                                            status: "ALL_ACTIVE_AND_DRAFT",
+                                            stock:
+                                                filters.stock === "OUT_OF_STOCK"
+                                                    ? "ALL"
+                                                    : "OUT_OF_STOCK",
+                                            margin: "ALL",
+                                        })
+                                    }
+                                    className={`flex cursor-pointer flex-col justify-between px-4 py-4 text-left transition-colors hover:bg-muted/40 ${filters.stock === "OUT_OF_STOCK"
+                                        ? "bg-rose-50/70"
+                                        : ""
+                                        }`}
+                                >
+                                    <p className="text-[11px] font-medium text-muted-foreground">
+                                        Out of stock
+                                    </p>
+                                    <div className="mt-2">
+                                        <p className="money text-2xl font-semibold text-destructive">
+                                            {summary.outOfStockVariantsCount}
+                                        </p>
+                                        <p className="mt-0.5 text-[11px] text-muted-foreground">
+                                            Needs more stock
+                                        </p>
+                                    </div>
+                                </button>
+
+                                <button
+                                    type="button"
+                                    onClick={() =>
+                                        updateFilters({
+                                            status: "ALL_ACTIVE_AND_DRAFT",
+                                            stock: "ALL",
+                                            margin:
+                                                filters.margin === "MISSING_COST"
+                                                    ? "ALL"
+                                                    : "MISSING_COST",
+                                        })
+                                    }
+                                    className={`flex cursor-pointer flex-col justify-between px-4 py-4 text-left transition-colors hover:bg-muted/40 ${filters.margin === "MISSING_COST"
+                                        ? "bg-accent/60"
+                                        : ""
+                                        }`}
+                                >
+                                    <p className="text-[11px] font-medium text-muted-foreground">
+                                        Missing cost
+                                    </p>
+                                    <div className="mt-2">
+                                        <p className="money text-2xl font-semibold text-foreground">
+                                            {summary.missingCostVariantsCount ?? 0}
+                                        </p>
+                                        <p className="mt-0.5 text-[11px] text-muted-foreground">
+                                            Set cost for profit
+                                        </p>
+                                    </div>
                                 </button>
                             </div>
-
-                            <p className="money mt-1 text-2xl font-semibold tracking-tight text-white sm:text-3xl">
-                                {renderSecretMoney(
-                                    catalogInsights.totalRetailValueKobo,
-                                )}
-                            </p>
-
-                            <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-white/10 pt-2.5 text-xs text-zinc-400">
-                                <span>
-                                    What you paid{" "}
-                                    <strong className="money font-medium text-zinc-100">
-                                        {renderSecretMoney(
-                                            summary.totalInventoryValueKobo ?? 0,
-                                        )}
-                                    </strong>
-                                </span>
-                                <span>
-                                    Possible profit{" "}
-                                    <strong className="money font-medium text-emerald-400">
-                                        {renderSecretMoney(
-                                            catalogInsights.projectedProfitKobo,
-                                        )}
-                                    </strong>
-                                </span>
-                            </div>
-                            <QuickTip
-                                className="mt-2 text-[11px] text-zinc-300"
-                                label="What do these numbers mean?"
-                            >
-                                Selling value is what your current stock could
-                                bring in at today’s prices. Possible profit
-                                subtracts item costs we know; it does not
-                                include other business expenses.
-                            </QuickTip>
                         </div>
-
-                        <div className="editorial-card grid grid-cols-2 divide-x divide-y divide-border overflow-hidden rounded-2xl border border-border bg-card sm:grid-cols-4 sm:divide-y-0 lg:col-span-7">
+                    ) : (
+                        <div className="editorial-card grid grid-cols-3 divide-x divide-border overflow-hidden rounded-2xl border border-border bg-card">
                             <button
                                 type="button"
                                 onClick={() =>
@@ -665,22 +781,20 @@ export function ProductsWorkspace({
                                         margin: "ALL",
                                     })
                                 }
-                                className="flex cursor-pointer flex-col justify-between px-4 py-4 text-left transition-colors hover:bg-muted/40"
+                                className="cursor-pointer px-4 py-3.5 text-left transition-colors hover:bg-muted/40"
                             >
                                 <p className="text-[11px] font-medium text-muted-foreground">
                                     Active items
                                 </p>
-                                <div className="mt-2">
-                                    <p className="money text-2xl font-semibold text-foreground">
-                                        {summary.activeProductsCount}
-                                    </p>
-                                    <p className="mt-0.5 text-[11px] text-muted-foreground">
-                                        {catalogInsights.totalUnitsOnShelf.toLocaleString(
-                                            "en-NG",
-                                        )}{" "}
-                                        units stocked
-                                    </p>
-                                </div>
+                                <p className="money mt-1 text-xl font-semibold text-foreground">
+                                    {summary.activeProductsCount}
+                                </p>
+                                <p className="text-[11px] text-muted-foreground">
+                                    {catalogInsights.totalUnitsOnShelf.toLocaleString(
+                                        "en-NG",
+                                    )}{" "}
+                                    pieces on shelf
+                                </p>
                             </button>
 
                             <button
@@ -695,23 +809,20 @@ export function ProductsWorkspace({
                                         margin: "ALL",
                                     })
                                 }
-                                className={`flex cursor-pointer flex-col justify-between px-4 py-4 text-left transition-colors hover:bg-muted/40 ${
-                                    filters.stock === "LOW_STOCK"
-                                        ? "bg-amber-50/70"
-                                        : ""
-                                }`}
+                                className={`cursor-pointer px-4 py-3.5 text-left transition-colors hover:bg-muted/40 ${filters.stock === "LOW_STOCK"
+                                    ? "bg-amber-50/70"
+                                    : ""
+                                    }`}
                             >
                                 <p className="text-[11px] font-medium text-muted-foreground">
                                     Running low
                                 </p>
-                                <div className="mt-2">
-                                    <p className="money text-2xl font-semibold text-warning">
-                                        {summary.lowStockVariantsCount}
-                                    </p>
-                                    <p className="mt-0.5 text-[11px] text-muted-foreground">
-                                        Tap to filter
-                                    </p>
-                                </div>
+                                <p className="money mt-1 text-xl font-semibold text-warning">
+                                    {summary.lowStockVariantsCount}
+                                </p>
+                                <p className="text-[11px] text-muted-foreground">
+                                    Tap to filter
+                                </p>
                             </button>
 
                             <button
@@ -726,143 +837,23 @@ export function ProductsWorkspace({
                                         margin: "ALL",
                                     })
                                 }
-                                className={`flex cursor-pointer flex-col justify-between px-4 py-4 text-left transition-colors hover:bg-muted/40 ${
-                                    filters.stock === "OUT_OF_STOCK"
-                                        ? "bg-rose-50/70"
-                                        : ""
-                                }`}
+                                className={`cursor-pointer px-4 py-3.5 text-left transition-colors hover:bg-muted/40 ${filters.stock === "OUT_OF_STOCK"
+                                    ? "bg-rose-50/70"
+                                    : ""
+                                    }`}
                             >
                                 <p className="text-[11px] font-medium text-muted-foreground">
                                     Out of stock
                                 </p>
-                                <div className="mt-2">
-                                    <p className="money text-2xl font-semibold text-destructive">
-                                        {summary.outOfStockVariantsCount}
-                                    </p>
-                                    <p className="mt-0.5 text-[11px] text-muted-foreground">
-                                        Needs more stock
-                                    </p>
-                                </div>
-                            </button>
-
-                            <button
-                                type="button"
-                                onClick={() =>
-                                    updateFilters({
-                                        status: "ALL_ACTIVE_AND_DRAFT",
-                                        stock: "ALL",
-                                        margin:
-                                            filters.margin === "MISSING_COST"
-                                                ? "ALL"
-                                                : "MISSING_COST",
-                                    })
-                                }
-                                className={`flex cursor-pointer flex-col justify-between px-4 py-4 text-left transition-colors hover:bg-muted/40 ${
-                                    filters.margin === "MISSING_COST"
-                                        ? "bg-accent/60"
-                                        : ""
-                                }`}
-                            >
-                                <p className="text-[11px] font-medium text-muted-foreground">
-                                    Purchase price missing
+                                <p className="money mt-1 text-xl font-semibold text-destructive">
+                                    {summary.outOfStockVariantsCount}
                                 </p>
-                                <div className="mt-2">
-                                    <p className="money text-2xl font-semibold text-foreground">
-                                        {summary.missingCostVariantsCount ?? 0}
-                                    </p>
-                                    <p className="mt-0.5 text-[11px] text-muted-foreground">
-                                        Add it to estimate money left
-                                    </p>
-                                </div>
+                                <p className="text-[11px] text-muted-foreground">
+                                    Needs restock
+                                </p>
                             </button>
                         </div>
-                    </div>
-                ) : (
-                    <div className="editorial-card grid grid-cols-3 divide-x divide-border overflow-hidden rounded-2xl border border-border bg-card">
-                        <button
-                            type="button"
-                            onClick={() =>
-                                updateFilters({
-                                    status: "ALL_ACTIVE_AND_DRAFT",
-                                    stock: "ALL",
-                                    margin: "ALL",
-                                })
-                            }
-                            className="cursor-pointer px-4 py-3.5 text-left transition-colors hover:bg-muted/40"
-                        >
-                            <p className="text-[11px] font-medium text-muted-foreground">
-                                Active items
-                            </p>
-                            <p className="money mt-1 text-xl font-semibold text-foreground">
-                                {summary.activeProductsCount}
-                            </p>
-                            <p className="text-[11px] text-muted-foreground">
-                                {catalogInsights.totalUnitsOnShelf.toLocaleString(
-                                    "en-NG",
-                                )}{" "}
-                                pieces on shelf
-                            </p>
-                        </button>
-
-                        <button
-                            type="button"
-                            onClick={() =>
-                                updateFilters({
-                                    status: "ALL_ACTIVE_AND_DRAFT",
-                                    stock:
-                                        filters.stock === "LOW_STOCK"
-                                            ? "ALL"
-                                            : "LOW_STOCK",
-                                    margin: "ALL",
-                                })
-                            }
-                            className={`cursor-pointer px-4 py-3.5 text-left transition-colors hover:bg-muted/40 ${
-                                filters.stock === "LOW_STOCK"
-                                    ? "bg-amber-50/70"
-                                    : ""
-                            }`}
-                        >
-                            <p className="text-[11px] font-medium text-muted-foreground">
-                                Running low
-                            </p>
-                            <p className="money mt-1 text-xl font-semibold text-warning">
-                                {summary.lowStockVariantsCount}
-                            </p>
-                            <p className="text-[11px] text-muted-foreground">
-                                Tap to filter
-                            </p>
-                        </button>
-
-                        <button
-                            type="button"
-                            onClick={() =>
-                                updateFilters({
-                                    status: "ALL_ACTIVE_AND_DRAFT",
-                                    stock:
-                                        filters.stock === "OUT_OF_STOCK"
-                                            ? "ALL"
-                                            : "OUT_OF_STOCK",
-                                    margin: "ALL",
-                                })
-                            }
-                            className={`cursor-pointer px-4 py-3.5 text-left transition-colors hover:bg-muted/40 ${
-                                filters.stock === "OUT_OF_STOCK"
-                                    ? "bg-rose-50/70"
-                                    : ""
-                            }`}
-                        >
-                            <p className="text-[11px] font-medium text-muted-foreground">
-                                Out of stock
-                            </p>
-                            <p className="money mt-1 text-xl font-semibold text-destructive">
-                                {summary.outOfStockVariantsCount}
-                            </p>
-                            <p className="text-[11px] text-muted-foreground">
-                                Needs restock
-                            </p>
-                        </button>
-                    </div>
-                )}
+                    )}
                 </div>
 
                 {/* Actionable Low-Margin Callout (Privileged Roles Only) */}
@@ -877,7 +868,7 @@ export function ProductsWorkspace({
                                         ? "item has"
                                         : "items have"}
                                 </strong>{" "}
-                                the profit left on each sale is under 20% of its price,
+                                profit under 20% of it's price on each sale left,
                                 or the item is selling at a loss.
                             </span>
                         </div>
@@ -961,8 +952,8 @@ export function ProductsWorkspace({
                                             }
                                         }}
                                         className={`cursor-pointer rounded-full px-3 py-1 text-xs font-medium transition-colors ${isActive
-                                                ? "bg-foreground text-background"
-                                                : "bg-secondary text-muted-foreground hover:text-foreground"
+                                            ? "bg-foreground text-background"
+                                            : "bg-secondary text-muted-foreground hover:text-foreground"
                                             }`}
                                     >
                                         {tab.label}
@@ -982,8 +973,8 @@ export function ProductsWorkspace({
                                     onClick={() => setViewMode("table")}
                                     aria-label="Table view"
                                     className={`cursor-pointer rounded-md p-1.5 transition-colors ${displayedViewMode === "table"
-                                            ? "bg-card text-foreground shadow-xs"
-                                            : "text-muted-foreground hover:text-foreground"
+                                        ? "bg-card text-foreground shadow-xs"
+                                        : "text-muted-foreground hover:text-foreground"
                                         }`}
                                 >
                                     <List className="h-3.5 w-3.5" />
@@ -993,8 +984,8 @@ export function ProductsWorkspace({
                                     onClick={() => setViewMode("grid")}
                                     aria-label="Photo grid view"
                                     className={`cursor-pointer rounded-md p-1.5 transition-colors ${displayedViewMode === "grid"
-                                            ? "bg-card text-foreground shadow-xs"
-                                            : "text-muted-foreground hover:text-foreground"
+                                        ? "bg-card text-foreground shadow-xs"
+                                        : "text-muted-foreground hover:text-foreground"
                                         }`}
                                 >
                                     <LayoutGrid className="h-3.5 w-3.5" />
@@ -1098,6 +1089,65 @@ export function ProductsWorkspace({
                     </div>
                 </section>
 
+                {/* Mobile Compact List View */}
+                {filteredProducts.length > 0 && displayedViewMode === "table" && (
+                    <div className="editorial-card divide-y divide-border overflow-hidden rounded-2xl border border-border bg-card md:hidden">
+                        {filteredProducts.map((product) => (
+                            <div
+                                key={product.id}
+                                className="flex items-center justify-between gap-3 p-3.5"
+                            >
+                                <Link
+                                    href={`/products/${product.id}`}
+                                    className="flex min-w-0 flex-1 items-center gap-3"
+                                >
+                                    {product.imageUrl ? (
+                                        // eslint-disable-next-line @next/next/no-img-element
+                                        <img
+                                            src={product.imageUrl}
+                                            alt={product.name}
+                                            className="h-11 w-11 shrink-0 rounded-xl border border-border object-cover"
+                                        />
+                                    ) : (
+                                        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-border bg-secondary text-xs font-semibold text-muted-foreground">
+                                            {product.name.slice(0, 2).toUpperCase()}
+                                        </div>
+                                    )}
+                                    <div className="min-w-0">
+                                        <p className="truncate text-sm font-semibold text-foreground">
+                                            {product.name}
+                                        </p>
+                                        <p className="money text-xs font-medium text-foreground">
+                                            {formatPriceRange(
+                                                product.minSellingPriceKobo,
+                                                product.maxSellingPriceKobo,
+                                            )}
+                                        </p>
+                                        <p className="text-[11px] text-muted-foreground">
+                                            {product.tracksAnyStock
+                                                ? `${product.totalAvailableQuantity} available`
+                                                : "Made / ordered on demand"}
+                                        </p>
+                                    </div>
+                                </Link>
+                                <div className="flex shrink-0 items-center gap-1.5">
+                                    <WhatsAppCopyButton
+                                        variant="icon"
+                                        product={product}
+                                    />
+                                    <Link
+                                        href={`/products/${product.id}`}
+                                        className="rounded-lg border border-border px-2.5 py-1.5 text-xs font-medium text-foreground hover:bg-secondary"
+                                    >
+                                        Open
+                                    </Link>
+                                </div>
+                            </div>
+                        ))}
+                    </div>
+                )}
+
+
                 {/* Empty State */}
                 {filteredProducts.length === 0 ? (
                     <div className="editorial-card flex flex-col items-center justify-center rounded-2xl border border-border bg-card px-6 py-14 text-center">
@@ -1136,7 +1186,7 @@ export function ProductsWorkspace({
                         </div>
                     </div>
                 ) : displayedViewMode === "table" ? (
-                    <div className="editorial-card overflow-hidden rounded-2xl border border-border bg-card">
+                    <div className="editorial-card hidden overflow-hidden rounded-2xl border border-border bg-card md:block">
                         <div className="overflow-x-auto">
                             <table className="w-full min-w-[740px] border-collapse text-left">
                                 <thead>
@@ -1259,20 +1309,14 @@ export function ProductsWorkspace({
                                                                     </span>
                                                                 )}
                                                             </div>
-
                                                             {!product.isSimpleProduct && (
                                                                 <div className="mt-1.5 flex flex-wrap gap-1">
                                                                     {product.variants
-                                                                        .filter(
-                                                                            (v) =>
-                                                                                v.isActive,
-                                                                        )
+                                                                        .filter((v) => v.isActive)
                                                                         .slice(0, 4)
                                                                         .map((v) => (
                                                                             <span
-                                                                                key={
-                                                                                    v.id
-                                                                                }
+                                                                                key={v.id}
                                                                                 className="rounded-md border border-border bg-background px-1.5 py-0.5 text-[10px] text-muted-foreground"
                                                                             >
                                                                                 {v.label}
@@ -1284,32 +1328,6 @@ export function ProductsWorkspace({
                                                                             </span>
                                                                         ))}
                                                                 </div>
-                                                            )}
-                                                            {pageCount > 1 && (
-                                                                <nav
-                                                                    aria-label="Item pages"
-                                                                    className="flex items-center justify-between gap-3 rounded-xl border border-border bg-card px-3 py-2"
-                                                                >
-                                                                    <button
-                                                                        type="button"
-                                                                        onClick={() => goToPage(currentPage - 1)}
-                                                                        disabled={currentPage <= 1}
-                                                                        className="min-h-10 rounded-lg border border-border px-3 text-sm font-medium disabled:opacity-40"
-                                                                    >
-                                                                        Previous
-                                                                    </button>
-                                                                    <p aria-live="polite" className="text-xs text-muted-foreground">
-                                                                        Page {currentPage} of {pageCount}
-                                                                    </p>
-                                                                    <button
-                                                                        type="button"
-                                                                        onClick={() => goToPage(currentPage + 1)}
-                                                                        disabled={currentPage >= pageCount}
-                                                                        className="min-h-10 rounded-lg border border-border px-3 text-sm font-medium disabled:opacity-40"
-                                                                    >
-                                                                        Next
-                                                                    </button>
-                                                                </nav>
                                                             )}
                                                         </div>
                                                     </div>
@@ -1438,12 +1456,12 @@ export function ProductsWorkspace({
                                                                     null && (
                                                                         <p
                                                                             className={`money text-[11px] font-semibold ${product.lowestMarginPercent <
-                                                                                    0
-                                                                                    ? "text-destructive"
-                                                                                    : product.lowestMarginPercent <
-                                                                                        20
-                                                                                        ? "text-warning"
-                                                                                        : "text-success"
+                                                                                0
+                                                                                ? "text-destructive"
+                                                                                : product.lowestMarginPercent <
+                                                                                    20
+                                                                                    ? "text-warning"
+                                                                                    : "text-success"
                                                                                 }`}
                                                                         >
                                                                             {
@@ -1643,24 +1661,56 @@ export function ProductsWorkspace({
                         ))}
                     </div>
                 )}
-            </div>
+            </div >
+
+            {pageCount > 1 && (
+                <nav
+                    aria-label="Item pages"
+                    className="flex items-center justify-between gap-3 rounded-xl border border-border bg-card px-3 py-2"
+                >
+                    <button
+                        type="button"
+                        onClick={() => goToPage(currentPage - 1)}
+                        disabled={currentPage <= 1}
+                        className="min-h-10 rounded-lg border border-border px-3 text-sm font-medium disabled:opacity-40"
+                    >
+                        Previous
+                    </button>
+                    <p
+                        aria-live="polite"
+                        className="text-xs text-muted-foreground"
+                    >
+                        Page {currentPage} of {pageCount}
+                    </p>
+                    <button
+                        type="button"
+                        onClick={() => goToPage(currentPage + 1)}
+                        disabled={currentPage >= pageCount}
+                        className="min-h-10 rounded-lg border border-border px-3 text-sm font-medium disabled:opacity-40"
+                    >
+                        Next
+                    </button>
+                </nav>
+            )}
 
             <ProductsPrintSheet
                 businessName={businessName}
                 products={filteredProducts}
             />
 
-            {canViewCosts && (
-                <BulkActionsBar
-                    selectedIds={activeSelectedIds}
-                    categories={categories}
-                    onClearSelection={() => setSelectedIds([])}
-                    onComplete={() => {
-                        setSelectedIds([]);
-                        router.refresh();
-                    }}
-                />
-            )}
+            {
+                canViewCosts && (
+                    <BulkActionsBar
+                        selectedIds={activeSelectedIds}
+                        categories={categories}
+                        onClearSelection={() => setSelectedIds([])}
+                        onComplete={() => {
+                            setSelectedIds([]);
+                            router.refresh();
+                        }}
+                    />
+                )
+            }
 
             <ProductFormSheet
                 open={productSheetOpen}
@@ -1671,17 +1721,19 @@ export function ProductsWorkspace({
                 onSuccess={() => router.refresh()}
             />
 
-            {canViewCosts && (
-                <RestockSheet
-                    open={restockSheetOpen}
-                    onClose={() => setRestockSheetOpen(false)}
-                    initialVariant={restockTarget}
-                    availableVariants={restockableVariants}
-                    suppliers={suppliers}
-                    accounts={accounts}
-                    onSuccess={() => router.refresh()}
-                />
-            )}
+            {
+                canViewCosts && (
+                    <RestockSheet
+                        open={restockSheetOpen}
+                        onClose={() => setRestockSheetOpen(false)}
+                        initialVariant={restockTarget}
+                        availableVariants={restockableVariants}
+                        suppliers={suppliers}
+                        accounts={accounts}
+                        onSuccess={() => router.refresh()}
+                    />
+                )
+            }
 
             <AdjustStockSheet
                 open={adjustTarget !== null}
